@@ -93,7 +93,7 @@ async function loadOrders(quiet = false) {
   if (!currentToken()) return false;
   try {
     const result=await callApi('orders');
-    data.orders=(result.orders || []).map(row=>({id:row.id,table:row.table_number,items:row.items||[],note:row.note||'',closed:row.closed,time:new Date(row.updated_at||row.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}));
+    data.orders=(result.orders || []).map(row=>({id:row.id,table:row.table_number,items:row.items||[],note:row.note||'',closed:row.closed,discountAmount:Number(row.discount_amount||0),paymentMethod:row.payment_method||'',time:new Date(row.updated_at||row.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}));
     render();
     return true;
   } catch (error) {
@@ -104,7 +104,7 @@ async function loadOrders(quiet = false) {
 async function saveOrder(order) {
   render();
   try {
-    await callApi('save-order',{order:{id:order.id,table_number:order.table,items:order.items,note:order.note||'',closed:!!order.closed}});
+    await callApi('save-order',{order:{id:order.id,table_number:order.table,items:order.items,note:order.note||'',closed:!!order.closed,discount_amount:Number(order.discountAmount||0),payment_method:order.paymentMethod||null}});
     await loadOrders(true);
     return true;
   } catch (error) { toast(error.message); return false; }
@@ -130,6 +130,8 @@ function render() {
   document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${item.name}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta mesa.<br>Adicione pelo cardápio ao lado.</div>';
   document.getElementById('cartTotal').textContent=money(totals(order));
   document.getElementById('tickets').innerHTML=active.length?active.map(order=>`<div class="ticket"><div><h3>Mesa ${String(order.table).padStart(2,'0')} <span style="color:#a2aaa5;font-weight:500">· ${order.items.reduce((sum,item)=>sum+item.qty,0)} itens</span></h3><p>${order.items.map(item=>`${item.qty}× ${item.name}`).join(' · ')}${order.note?`<br>Obs.: ${order.note}`:''}<br>Atualizado às ${order.time}</p></div><span class="value">${money(totals(order))}</span><div class="ticket-actions"><span class="badge">Em aberto</span><button class="smallbtn" onclick="closeTable(${order.table})">Fechar conta</button></div></div>`).join(''):'<div class="empty">Nenhum pedido em aberto. Quando o atendente enviar um pedido, ele aparecerá aqui.</div>';
+  const closed=data.orders.filter(order=>order.closed&&order.items.length>0).slice(0,20);
+  document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>Mesa ${String(order.table).padStart(2,'0')}</h3><p>${order.items.map(item=>`${item.qty}× ${item.name}`).join(' · ')}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'} · ${order.time}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
 }
 function selectTable(table) { selected=table; render(); }
 async function addItem(name,price) {
@@ -153,10 +155,45 @@ async function sendOrder() {
   order.note=document.getElementById('note').value.trim();
   if (await saveOrder(order)) { document.getElementById('note').value=''; toast(`Pedido da Mesa ${String(selected).padStart(2,'0')} enviado ao caixa.`); }
 }
-async function closeTable(table) {
+let checkoutOrderId=null;
+function closeTable(table) {
   const order=orderFor(table); if (!order) return;
+  checkoutOrderId=order.id;
+  document.getElementById('checkoutTable').textContent=`Mesa ${String(table).padStart(2,'0')} · escolha o desconto e a forma de pagamento.`;
+  document.getElementById('discountType').value='percent';
+  document.getElementById('discountValue').value='0';
+  document.getElementById('paymentMethod').value='';
+  document.getElementById('confirmCheckoutButton').disabled=false;
+  document.getElementById('checkoutModal').classList.remove('hidden');
+  updateCheckoutTotal();
+}
+function closeCheckout() { document.getElementById('checkoutModal').classList.add('hidden'); checkoutOrderId=null; }
+function paymentLabel(method) { return ({dinheiro:'Dinheiro',cartao:'Cartão',pix:'Pix'})[method]||'Não informado'; }
+function checkoutDiscountFor(order) {
+  const value=Math.max(0,Number(document.getElementById('discountValue').value||0));
+  const type=document.getElementById('discountType').value;
+  return Math.min(totals(order),type==='percent'?totals(order)*Math.min(value,100)/100:value);
+}
+function updateCheckoutTotal() {
+  const order=data.orders.find(item=>item.id===checkoutOrderId); if (!order) return;
+  const subtotal=totals(order),discount=checkoutDiscountFor(order);
+  document.getElementById('checkoutSubtotal').textContent=money(subtotal);
+  document.getElementById('checkoutDiscount').textContent=money(discount);
+  document.getElementById('checkoutTotal').textContent=money(Math.max(0,subtotal-discount));
+}
+async function confirmCheckout(event) {
+  event.preventDefault();
+  const order=data.orders.find(item=>item.id===checkoutOrderId); if (!order) { closeCheckout(); return; }
+  const raw=Number(document.getElementById('discountValue').value||0),type=document.getElementById('discountType').value;
+  if (!Number.isFinite(raw)||raw<0||(type==='percent'&&raw>100)||(type==='amount'&&raw>totals(order))) { toast('Confira o valor do desconto.'); return; }
+  const method=document.getElementById('paymentMethod').value;
+  if (!['dinheiro','cartao','pix'].includes(method)) { toast('Selecione a forma de pagamento.'); return; }
+  order.discountAmount=Math.round(checkoutDiscountFor(order)*100)/100;
+  order.paymentMethod=method;
   order.closed=true;
-  if (await saveOrder(order)) toast(`Conta da Mesa ${String(table).padStart(2,'0')} fechada.`);
+  document.getElementById('confirmCheckoutButton').disabled=true;
+  if (await saveOrder(order)) { const table=order.table; closeCheckout(); toast(`Conta da Mesa ${String(table).padStart(2,'0')} fechada.`); }
+  else document.getElementById('confirmCheckoutButton').disabled=false;
 }
 function setView(nextView) {
   view=nextView;
