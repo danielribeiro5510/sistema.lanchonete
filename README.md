@@ -1,18 +1,23 @@
 # Mesa Certa
 
-Protótipo de interface para registro de pedidos por mesa e consulta no caixa.
+Interface de pedidos por mesa conectada ao Supabase. Atendentes e caixa consultam o mesmo banco, com atualização em tempo real.
 
-## Abrir no computador
+## 1. Criar e configurar o Supabase
 
-Abra `index.html` em um navegador moderno.
+1. Crie um projeto em [supabase.com](https://supabase.com/).
+2. Abra **SQL Editor → New query**, cole o conteúdo de `supabase-setup.sql` e clique em **Run**.
+3. Em **Project Settings → API**, copie o **Project URL** e a chave **Publishable** (ou a chave pública legada `anon`).
+4. No arquivo `app.js`, substitua os dois valores `COLE_...` no início do arquivo pelos valores do seu projeto.
+5. Em **Authentication → Users**, crie um usuário da equipe com e-mail e senha. Desative a opção de permitir que qualquer pessoa crie conta, se ela estiver ativa.
 
-## Publicar com GitHub Pages
+Não use nem compartilhe a chave `secret` ou `service_role` no app. O SQL ativa Row Level Security e permite consultar ou alterar pedidos apenas após login.
 
-1. Crie um repositório no GitHub.
-2. Envie `index.html` e este `README.md` para a raiz do repositório.
-3. No repositório, abra **Settings → Pages**.
-4. Em **Build and deployment**, escolha **Deploy from a branch**.
-5. Selecione a branch `main` e a pasta `/(root)`, depois clique em **Save**.
-6. Aguarde a publicação e abra o endereço mostrado nessa página.
+## 2. Publicar no Render
 
-Este é um protótipo estático. Os pedidos ficam salvos no armazenamento local do navegador e não são compartilhados entre aparelhos. GitHub Pages publica a interface, mas não fornece o servidor de pedidos necessário para sincronizar os celulares com o computador do caixa.
+Envie `index.html`, `app.js` e `supabase-setup.sql` para a raiz do repositório do GitHub e confirme as alterações. No Render, crie um **Static Site** ligado ao repositório, branch `main`, deixe **Root Directory** e **Build Command** vazios, e use `.` em **Publish Directory**. O Render publica o site e atualiza após novos commits.
+
+## Como testar
+
+Abra o endereço do Render em dois aparelhos, entre com o usuário criado no Supabase, registre um item em uma mesa no celular e confira a atualização na tela **Caixa** do computador.
+
+O Supabase precisa estar configurado e conectado para o login e a sincronização funcionarem. A tela exige e-mail e senha de uma conta criada no painel do Supabase; o usuário de demonstração `teste / teste` não é mais aceito.
