@@ -2,7 +2,7 @@
 // Never place a Supabase secret/service-role key in this browser file.
 const SUPABASE_URL = 'https://hjfenreqhnfyrxmazfts.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_PzBsnuFbbciYv3dkloFXoA_b2_H4MfT';
-const API_URL = `${SUPABASE_URL}/functions/v1/restaurant-api`;
+const API_URL = `${SUPABASE_URL}/functions/v1/restaurante-api`;
 
 const menuData = [
   { category: 'Entradas', items: [['Coxinha da casa','Frango cremoso · 6 unidades',24.9],['Bruschetta','Tomate, manjericão e parmesão',29.9],['Batata rústica','Alecrim e molho da casa',32.0]] },
