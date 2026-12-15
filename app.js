@@ -149,11 +149,11 @@ async function saveOrder(order) {
 function orderFor(table) { return data.orders.find(order=>order.table===table&&!order.closed); }
 function totals(order) { return (order?.items||[]).reduce((sum,item)=>sum+item.price*item.qty,0); }
 function render() {
-  const active=data.orders.filter(order=>!order.closed),total=active.reduce((sum,order)=>sum+totals(order),0);
+  const active=data.orders.filter(order=>!order.closed),cashOrders=active.filter(order=>order.items.length>0),total=active.reduce((sum,order)=>sum+totals(order),0);
   document.getElementById('occupied').textContent=`${active.length} / 12`;
-  document.getElementById('openCount').textContent=active.length;
+  document.getElementById('openCount').textContent=cashOrders.length;
   document.getElementById('grandTotal').textContent=money(total);
-  document.getElementById('cashOpen').textContent=active.length;
+  document.getElementById('cashOpen').textContent=cashOrders.length;
   document.getElementById('cashValue').textContent=money(total);
   document.getElementById('tables').innerHTML=Array.from({length:12},(_,index)=>{
     const table=index+1,order=orderFor(table);
@@ -188,14 +188,14 @@ function render() {
   document.getElementById('cartSub').textContent=order?`${order.items.reduce((sum,item)=>sum+item.qty,0)} item(ns) · ${commandLabel(order)}`:'Os itens aparecem aqui';
   document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${escapeHtml(item.name)}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta comanda.<br>Adicione pelo cardápio ao lado.</div>';
   document.getElementById('cartTotal').textContent=money(totals(order));
-  document.getElementById('tickets').innerHTML=active.length?active.map(order=>`<div class="ticket"><div><h3>${escapeHtml(commandLabel(order))} <span style="color:#a2aaa5;font-weight:500">· ${order.items.reduce((sum,item)=>sum+item.qty,0)} itens</span></h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}${order.note?`<br>Obs.: ${escapeHtml(order.note)}`:''}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · Atualizado às ${order.time}</p></div><span class="value">${money(totals(order))}</span><div class="ticket-actions"><span class="badge">Em aberto</span><button class="smallbtn" onclick="closeTable(${order.table})">Fechar conta</button></div></div>`).join(''):'<div class="empty">Nenhum pedido em aberto. Quando o atendente enviar um pedido, ele aparecerá aqui.</div>';
+  document.getElementById('tickets').innerHTML=cashOrders.length?cashOrders.map(order=>`<div class="ticket"><div><h3>${escapeHtml(commandLabel(order))} <span style="color:#a2aaa5;font-weight:500">· ${order.items.reduce((sum,item)=>sum+item.qty,0)} itens</span></h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}${order.note?`<br>Obs.: ${escapeHtml(order.note)}`:''}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · Atualizado às ${order.time}</p></div><span class="value">${money(totals(order))}</span><div class="ticket-actions"><span class="badge">Em aberto</span><button class="smallbtn" onclick="closeTable(${order.table})">Fechar conta</button></div></div>`).join(''):'<div class="empty">Nenhum pedido em aberto. Quando o atendente enviar um pedido, ele aparecerá aqui.</div>';
   const closed=data.orders.filter(order=>order.closed&&order.items.length>0).slice(0,20);
   document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>${escapeHtml(commandLabel(order))}</h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · ${order.time}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
 }
 function selectTable(table) { selected=table; selectedCustomerName=orderFor(table)?.customerName||''; tableDetailOpen=true; render(); }
 function openNamedCommand() { const input=document.getElementById('customerNameInput'); input.value=''; document.getElementById('customerNameModal').classList.remove('hidden'); input.focus(); }
 function closeNamedCommand() { document.getElementById('customerNameModal').classList.add('hidden'); }
-function chooseNamedCommand(event) {
+async function chooseNamedCommand(event) {
   event.preventDefault();
   const name=document.getElementById('customerNameInput').value.trim().slice(0,80);
   if (!name) { toast('Digite o nome do cliente.'); return; }
@@ -206,6 +206,13 @@ function chooseNamedCommand(event) {
     selected=Array.from({length:12},(_,i)=>i+1).find(table=>!occupied.has(table));
     if (!selected) { toast('As 12 comandas estão em uso.'); return; }
     selectedCustomerName=name;
+    const order={id:crypto.randomUUID(),table:selected,customerName:name,items:[],note:'',closed:false};
+    data.orders.unshift(order);
+    closeNamedCommand(); tableDetailOpen=true; render();
+    if (await saveOrder(order)) return;
+    data.orders=data.orders.filter(item=>item.id!==order.id);
+    selectedCustomerName=''; tableDetailOpen=false; render();
+    return;
   }
   closeNamedCommand(); tableDetailOpen=true; render();
 }
