@@ -149,11 +149,35 @@ function renderInventory() {
   const admin=currentRole==='admin';
   document.getElementById('inventoryAdminForm')?.classList.toggle('hidden',!admin);
   const productLink=document.getElementById('inventoryProductLink');
-  if (productLink&&productLink.options.length===1) productLink.innerHTML='<option value="">Sem vínculo (usar nome idêntico)</option>'+menuProducts.map(product=>`<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)}</option>`).join('');
+  if (productLink) {
+    const selected=productLink.value;
+    productLink.innerHTML='<option value="">Novo produto (também aparecerá na comanda)</option>'+menuProducts.map(product=>`<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)} · ${money(product.salePrice)}</option>`).join('');
+    if (menuProducts.some(product=>product.id===selected)) productLink.value=selected;
+  }
+  syncInventoryProductFields();
   const groups=inventoryItems.reduce((map,item)=>{(map[item.category]??=[]).push(item);return map;},{});
   const target=document.getElementById('inventoryGroups');
   if (!target) return;
-  target.innerHTML=Object.keys(groups).length?Object.entries(groups).map(([category,items])=>`<section class="inventory-category"><h3>${escapeHtml(category)}</h3><div class="inventory-items">${items.map(item=>`<article class="inventory-item"><div class="inventory-item-info"><strong>${escapeHtml(item.name)}</strong>${admin&&item.product_id?`<small>Vinculado ao cardápio</small>`:''}</div>${admin?`<div class="inventory-edit"><label class="sr-only" for="stock-${item.id}">Quantidade de ${escapeHtml(item.name)}</label><input id="stock-${item.id}" class="inventory-quantity-input" type="number" min="0" step="1" inputmode="numeric" value="${item.quantity}"><span>un.</span><button class="smallbtn" onclick="saveInventoryQuantity('${item.id}')">Salvar</button><button class="smallbtn danger-btn" onclick="removeInventoryItem('${item.id}')">Remover</button></div>`:`<strong class="inventory-count">${item.quantity} ${escapeHtml(item.unit||'unidades')}</strong>`}</article>`).join('')}</div></section>`).join(''):'<div class="empty">Nenhum item cadastrado no estoque ainda.</div>';
+  target.innerHTML=Object.keys(groups).length?Object.entries(groups).map(([category,items])=>`<section class="inventory-category"><h3>${escapeHtml(category)}</h3><div class="inventory-items">${items.map(item=>`<article class="inventory-item"><div class="inventory-item-info"><strong>${escapeHtml(item.name)}</strong>${admin&&item.product_id?`<small>Vinculado ao cardápio</small>`:admin?`<div class="inventory-menu-link"><label class="sr-only" for="stock-price-${item.id}">Preço de venda de ${escapeHtml(item.name)}</label><input id="stock-price-${item.id}" class="inventory-price-input" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Preço R$"><button class="smallbtn" onclick="publishInventoryItem('${item.id}')">Colocar na comanda</button></div>`:''}</div>${admin?`<div class="inventory-edit"><label class="sr-only" for="stock-${item.id}">Quantidade de ${escapeHtml(item.name)}</label><input id="stock-${item.id}" class="inventory-quantity-input" type="number" min="0" step="1" inputmode="numeric" value="${item.quantity}"><span>un.</span><button class="smallbtn" onclick="saveInventoryQuantity('${item.id}')">Salvar</button><button class="smallbtn danger-btn" onclick="removeInventoryItem('${item.id}')">Remover</button></div>`:`<strong class="inventory-count">${item.quantity} ${escapeHtml(item.unit||'unidades')}</strong>`}</article>`).join('')}</div></section>`).join(''):'<div class="empty">Nenhum item cadastrado no estoque ainda.</div>';
+}
+function syncInventoryProductFields() {
+  const linked=document.getElementById('inventoryProductLink')?.value;
+  const name=document.getElementById('inventoryName');
+  const price=document.getElementById('inventorySalePrice');
+  const description=document.getElementById('inventoryDescription');
+  if (!price) return;
+  const product=menuProducts.find(entry=>entry.id===linked);
+  if (name) {
+    name.disabled=Boolean(linked);
+    if (product) name.value=product.name;
+  }
+  price.required=!linked;
+  price.disabled=Boolean(linked);
+  price.value=product?Number(product.salePrice||0).toFixed(2):'';
+  if (description) {
+    description.disabled=Boolean(linked);
+    description.value=product?.description||'';
+  }
 }
 async function saveInventoryItem(event) {
   event.preventDefault();
@@ -163,11 +187,28 @@ async function saveInventoryItem(event) {
   const category=document.getElementById('inventoryCategory').value.trim();
   const quantity=Number(document.getElementById('inventoryInitialQuantity').value);
   const productId=document.getElementById('inventoryProductLink').value;
+  const salePrice=productId?null:Number(document.getElementById('inventorySalePrice').value);
+  const description=productId?'':document.getElementById('inventoryDescription').value.trim();
   try {
-    await callApi('save-inventory-item',{name,category,quantity,product_id:productId||null});
+    await callApi('save-inventory-item',{name,category,quantity,product_id:productId||null,sale_price:salePrice,description});
     form.reset();
+    await loadProducts();
+    syncInventoryProductFields();
     await loadInventory(true);
-    toast(`${name} adicionado ao estoque.`);
+    toast(`${name} adicionado ao estoque e à comanda.`);
+  } catch (error) { toast(error.message); }
+}
+async function publishInventoryItem(id) {
+  if (currentRole!=='admin') return;
+  const item=inventoryItems.find(entry=>entry.id===id);
+  const priceField=document.getElementById(`stock-price-${id}`);
+  const salePrice=Number(priceField?.value);
+  if (!item||!Number.isFinite(salePrice)||salePrice<0) { toast('Informe um preço de venda válido.'); return; }
+  try {
+    await callApi('publish-inventory-item',{inventory_item_id:id,sale_price:salePrice});
+    await loadProducts();
+    await loadInventory(true);
+    toast(`${item.name} agora aparece na comanda.`);
   } catch (error) { toast(error.message); }
 }
 async function saveInventoryQuantity(id) {
