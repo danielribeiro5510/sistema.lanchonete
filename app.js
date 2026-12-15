@@ -230,6 +230,7 @@ function setView(nextView) {
   if (nextView==='admin'&&currentRole!=='admin') { toast('Área exclusiva do administrador.'); return; }
   if (nextView==='settings'&&currentRole!=='admin') { toast('Configurações disponíveis somente para o administrador.'); return; }
   view=nextView;
+  document.body.classList.toggle('settings-mode',view==='settings');
   document.getElementById('attView').classList.toggle('hidden',view!=='att');
   document.getElementById('cashView').classList.toggle('hidden',view!=='cash');
   document.getElementById('adminView').classList.toggle('hidden',view!=='admin');
