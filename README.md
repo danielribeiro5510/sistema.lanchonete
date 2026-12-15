@@ -48,3 +48,9 @@ Para habilitar a área administrativa:
 4. Entre como `admin`. O sistema abrirá a área **Administrador**. Cadastre o custo e preço de venda de cada produto; os relatórios consideram contas fechadas e descontos. Contas já fechadas antes dessa atualização podem aparecer sem custo histórico, pois o sistema não tinha registrado o custo no momento da venda.
 
 Somente o administrador recebe os custos e o relatório de lucro. Os atendentes e o caixa continuam vendo pedidos, valores e pagamentos sem acesso aos custos.
+
+## Configurações de usuários
+
+Com a sessão de administrador aberta, clique nas iniciais no canto superior direito ou em **Configurações**. A tela permite criar contas de equipe com usuário e senha, redefinir a senha de contas da equipe e ativar/desativar acessos. Cada nova conta recebe o perfil de equipe; as contas administrativas não podem ser alteradas por essa tela.
+
+Para ativar essa gestão, execute `admin-user-management.sql` no SQL Editor do Supabase, publique `supabase/functions/restaurant-api/index.ts` e atualize `index.html` e `app.js` no GitHub. Senhas precisam ter pelo menos 8 caracteres. A redefinição ou desativação encerra as sessões existentes do usuário.

@@ -17,6 +17,7 @@ let currentUsername = '';
 let currentRole = 'staff';
 let menuProducts = [];
 let adminReport = null;
+let staffUsers = [];
 let refreshTimer = null;
 const productId = name => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 menuProducts = menuData.flatMap(group=>group.items.map(item=>({id:productId(item[0]),category:group.category,name:item[0],description:item[1],salePrice:item[2],costPrice:null})));
@@ -84,7 +85,9 @@ async function openApp() {
   document.getElementById('appContent').classList.remove('hidden');
   const badge=document.getElementById('headerUser');
   if (badge) badge.textContent=(currentUsername || 'Equipe').slice(0,2).toUpperCase();
+  if (badge) { badge.disabled=currentRole!=='admin'; badge.title=currentRole==='admin'?'Abrir configurações':'Usuário'; }
   document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
+  document.getElementById('settingsTab').classList.toggle('hidden',currentRole!=='admin');
   await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
@@ -226,17 +229,22 @@ async function confirmCheckout(event) {
 }
 function setView(nextView) {
   if (nextView==='admin'&&currentRole!=='admin') { toast('Área exclusiva do administrador.'); return; }
+  if (nextView==='settings'&&currentRole!=='admin') { toast('Configurações disponíveis somente para o administrador.'); return; }
   view=nextView;
   document.getElementById('attView').classList.toggle('hidden',view!=='att');
   document.getElementById('cashView').classList.toggle('hidden',view!=='cash');
   document.getElementById('adminView').classList.toggle('hidden',view!=='admin');
+  document.getElementById('settingsView').classList.toggle('hidden',view!=='settings');
   document.getElementById('attTab').classList.toggle('active',view==='att');
   document.getElementById('cashTab').classList.toggle('active',view==='cash');
   document.getElementById('adminTab').classList.toggle('active',view==='admin');
+  document.getElementById('settingsTab').classList.toggle('active',view==='settings');
   document.getElementById('pageTitle').textContent=view==='att'?'Atendimento':view==='cash'?'Caixa':'Administrador';
   if (view==='admin') { document.getElementById('pageTitle').textContent='Administrador'; document.getElementById('pageSub').textContent='Gerencie custos, vendas e lucro dos produtos.'; loadAdminReport(); }
+  else if (view==='settings') { document.getElementById('pageTitle').textContent='Configurações'; document.getElementById('pageSub').textContent='Gerencie os acessos da equipe do restaurante.'; loadStaffUsers(); }
   else document.getElementById('pageSub').textContent=view==='att'?'Registre os pedidos e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada mesa.';
 }
+function openSettings() { if (currentRole==='admin') setView('settings'); }
 function renderAdmin() {
   if (currentRole!=='admin'||!adminReport) return;
   document.getElementById('adminRevenue').textContent=money(adminReport.totals.revenue||0);
@@ -252,6 +260,50 @@ async function saveProduct(id) {
   const cost=costField.value.trim()===''?null:Number(costField.value),sale=Number(saleField.value);
   if ((cost!==null&&(!Number.isFinite(cost)||cost<0))||!Number.isFinite(sale)||sale<0) { toast('Informe valores válidos para custo e venda.'); return; }
   try { await callApi('update-product',{product_id:id,cost_price:cost,sale_price:sale}); await loadProducts(); await loadAdminReport(); toast('Produto atualizado.'); }
+  catch (error) { toast(error.message); }
+}
+async function loadStaffUsers() {
+  if (currentRole!=='admin') return;
+  try { const result=await callApi('staff-users'); staffUsers=result.users||[]; renderStaffUsers(); }
+  catch (error) { toast(error.message); }
+}
+function renderStaffUsers() {
+  const rows=document.getElementById('staffUserRows'); if (!rows) return;
+  document.getElementById('userCount').textContent=`${staffUsers.length} usuário${staffUsers.length===1?'':'s'}`;
+  rows.innerHTML=staffUsers.map(user=>`<tr><td><strong>${user.username}</strong></td><td>${user.role==='admin'?'Administrador':'Equipe'}</td><td><span class="badge ${user.active?'paid':''}">${user.active?'Ativo':'Inativo'}</span></td><td>${user.role==='admin'?'<span class="admin-note">Conta administrativa</span>':`<div class="user-actions"><button class="smallbtn" onclick="openResetPassword('${user.username}')">Redefinir senha</button><button class="smallbtn danger-btn" onclick="setStaffActive('${user.username}',${!user.active})">${user.active?'Desativar':'Reativar'}</button></div>`}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Nenhum usuário cadastrado.</td></tr>';
+}
+async function createStaffUser(event) {
+  event.preventDefault();
+  const username=document.getElementById('newStaffUsername').value.trim().toLowerCase();
+  const password=document.getElementById('newStaffPassword').value;
+  if (!/^[a-z0-9._-]{3,40}$/.test(username)) { toast('Use de 3 a 40 letras, números, ponto, hífen ou sublinhado no usuário.'); return; }
+  if (password.length<8) { toast('A senha precisa ter pelo menos 8 caracteres.'); return; }
+  const button=document.getElementById('createStaffButton'); button.disabled=true;
+  try { await callApi('create-staff-user',{username,password}); document.getElementById('newStaffUsername').value=''; document.getElementById('newStaffPassword').value=''; await loadStaffUsers(); toast(`Usuário ${username} criado.`); }
+  catch (error) { toast(error.message); }
+  finally { button.disabled=false; }
+}
+function openResetPassword(username) {
+  if (currentRole!=='admin'||staffUsers.find(user=>user.username===username)?.role==='admin') return;
+  document.getElementById('resetUsername').value=username;
+  document.getElementById('resetUserLabel').textContent=`Defina uma nova senha para ${username}.`;
+  document.getElementById('resetPassword').value='';
+  document.getElementById('resetPasswordModal').classList.remove('hidden');
+  document.getElementById('resetPassword').focus();
+}
+function closeResetPassword() { document.getElementById('resetPasswordModal').classList.add('hidden'); }
+async function submitResetPassword(event) {
+  event.preventDefault();
+  const username=document.getElementById('resetUsername').value,password=document.getElementById('resetPassword').value;
+  if (password.length<8) { toast('A senha precisa ter pelo menos 8 caracteres.'); return; }
+  try { await callApi('reset-staff-password',{username,password}); closeResetPassword(); await loadStaffUsers(); toast(`Senha de ${username} redefinida. A sessão anterior foi encerrada.`); }
+  catch (error) { toast(error.message); }
+}
+async function setStaffActive(username,active) {
+  if (currentRole!=='admin'||staffUsers.find(user=>user.username===username)?.role==='admin') return;
+  const verb=active?'reativar':'desativar';
+  if (!window.confirm(`Deseja ${verb} o acesso de ${username}?`)) return;
+  try { await callApi('set-staff-active',{username,active}); await loadStaffUsers(); toast(`Acesso de ${username} ${active?'reativado':'desativado'}.`); }
   catch (error) { toast(error.message); }
 }
 function goHome() { selected=1; setView('att'); render(); }
