@@ -66,3 +66,7 @@ Execute `beverage-variants-migration.sql` no SQL Editor do Supabase para adicion
 ## Comandas por número ou nome
 
 No SQL Editor do Supabase, execute `comanda-nome-migration.sql` e depois `comanda-ilimitada-migration.sql`. Publique também a função `restaurant-api` atualizada e envie `app.js`, `index.html` e os arquivos SQL ao GitHub. As 12 comandas iniciais continuam visíveis; use **Nova numerada** ou **Por nome** para abrir outras sem limite prático. Ao abrir uma comanda, use **Alterar nome** para corrigir ou trocar o nome; a mudança será salva no pedido e aparecerá no Caixa e no histórico. O botão da casinha retorna à lista inicial de comandas.
+
+## Estoque por categoria
+
+Execute `inventory-migration.sql` no SQL Editor do Supabase uma vez. Publique a função `restaurant-api` atualizada e envie `app.js`, `index.html` e a migration ao GitHub. A aba **Estoque** fica disponível para a equipe: atendentes e caixa consultam nome, categoria e quantidade em unidades, sem controles de alteração. Somente o administrador pode cadastrar/remover itens e corrigir quantidades. No cadastro, vincule o item ao produto do cardápio para controlar a baixa; se deixar sem vínculo, o nome precisa coincidir exatamente com o produto do pedido. A baixa é atômica e acontece ao enviar o pedido; o sistema impede estoque negativo e avisa quando a quantidade não é suficiente.

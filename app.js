@@ -21,6 +21,7 @@ let currentUsername = '';
 let currentRole = 'staff';
 let menuProducts = [];
 let adminReport = null;
+let inventoryItems = [];
 let staffUsers = [];
 let refreshTimer = null;
 const productId = name => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -100,8 +101,9 @@ async function openApp() {
   await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
+  await loadInventory(true);
   if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer=setInterval(()=>loadOrders(true),2500);
+  refreshTimer=setInterval(()=>{loadOrders(true);if(view==='inventory'&&currentRole!=='admin')loadInventory(true);},2500);
 }
 async function logout() {
   try { if (currentToken()) await callApi('logout',{},true); }
@@ -133,6 +135,56 @@ async function loadProducts() {
     render();
     return true;
   } catch (error) { toast(error.message); return false; }
+}
+async function loadInventory(quiet=false) {
+  if (!currentToken()) return false;
+  try {
+    const result=await callApi('inventory');
+    inventoryItems=Array.isArray(result.items)?result.items:[];
+    renderInventory();
+    return true;
+  } catch (error) { if (!quiet) toast(error.message); return false; }
+}
+function renderInventory() {
+  const admin=currentRole==='admin';
+  document.getElementById('inventoryAdminForm')?.classList.toggle('hidden',!admin);
+  const productLink=document.getElementById('inventoryProductLink');
+  if (productLink&&productLink.options.length===1) productLink.innerHTML='<option value="">Sem vínculo (usar nome idêntico)</option>'+menuProducts.map(product=>`<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)}</option>`).join('');
+  const groups=inventoryItems.reduce((map,item)=>{(map[item.category]??=[]).push(item);return map;},{});
+  const target=document.getElementById('inventoryGroups');
+  if (!target) return;
+  target.innerHTML=Object.keys(groups).length?Object.entries(groups).map(([category,items])=>`<section class="inventory-category"><h3>${escapeHtml(category)}</h3><div class="inventory-items">${items.map(item=>`<article class="inventory-item"><div class="inventory-item-info"><strong>${escapeHtml(item.name)}</strong>${admin&&item.product_id?`<small>Vinculado ao cardápio</small>`:''}</div>${admin?`<div class="inventory-edit"><label class="sr-only" for="stock-${item.id}">Quantidade de ${escapeHtml(item.name)}</label><input id="stock-${item.id}" class="inventory-quantity-input" type="number" min="0" step="1" inputmode="numeric" value="${item.quantity}"><span>un.</span><button class="smallbtn" onclick="saveInventoryQuantity('${item.id}')">Salvar</button><button class="smallbtn danger-btn" onclick="removeInventoryItem('${item.id}')">Remover</button></div>`:`<strong class="inventory-count">${item.quantity} ${escapeHtml(item.unit||'unidades')}</strong>`}</article>`).join('')}</div></section>`).join(''):'<div class="empty">Nenhum item cadastrado no estoque ainda.</div>';
+}
+async function saveInventoryItem(event) {
+  event.preventDefault();
+  if (currentRole!=='admin') return;
+  const form=event.currentTarget;
+  const name=document.getElementById('inventoryName').value.trim();
+  const category=document.getElementById('inventoryCategory').value.trim();
+  const quantity=Number(document.getElementById('inventoryInitialQuantity').value);
+  const productId=document.getElementById('inventoryProductLink').value;
+  try {
+    await callApi('save-inventory-item',{name,category,quantity,product_id:productId||null});
+    form.reset();
+    await loadInventory(true);
+    toast(`${name} adicionado ao estoque.`);
+  } catch (error) { toast(error.message); }
+}
+async function saveInventoryQuantity(id) {
+  if (currentRole!=='admin') return;
+  const item=inventoryItems.find(entry=>entry.id===id),field=document.getElementById(`stock-${id}`);
+  if (!item||!field) return;
+  const quantity=Number(field.value);
+  if (!Number.isSafeInteger(quantity)||quantity<0) { toast('Informe uma quantidade inteira igual ou maior que zero.'); return; }
+  try { await callApi('save-inventory-item',{inventory_item_id:id,name:item.name,category:item.category,quantity,product_id:item.product_id||null}); await loadInventory(true); toast('Quantidade atualizada.'); }
+  catch (error) { toast(error.message); }
+}
+async function removeInventoryItem(id) {
+  if (currentRole!=='admin') return;
+  const item=inventoryItems.find(entry=>entry.id===id);
+  if (!item||!window.confirm(`Remover ${item.name} do estoque?`)) return;
+  try { await callApi('delete-inventory-item',{inventory_item_id:id}); await loadInventory(true); toast(`${item.name} removido do estoque.`); }
+  catch (error) { toast(error.message); }
 }
 async function loadAdminReport() {
   if (currentRole!=='admin') return;
@@ -297,7 +349,14 @@ async function sendOrder() {
   const order=orderFor(selected);
   if (!order?.items.length) { toast('Adicione pelo menos um item ao pedido.'); return; }
   order.note=document.getElementById('note').value.trim();
-  if (await saveOrder(order)) { document.getElementById('note').value=''; toast(`Pedido da ${commandLabel(order)} enviado ao caixa.`); }
+  if (await saveOrder(order)) {
+    try {
+      await callApi('send-order',{order_id:order.id});
+      document.getElementById('note').value='';
+      await loadInventory(true);
+      toast(`Pedido da ${commandLabel(order)} enviado ao caixa.`);
+    } catch (error) { toast(error.message); }
+  }
 }
 let checkoutOrderId=null;
 function closeTable(table) {
@@ -348,12 +407,15 @@ function setView(nextView) {
   document.getElementById('cashView').classList.toggle('hidden',view!=='cash');
   document.getElementById('adminView').classList.toggle('hidden',view!=='admin');
   document.getElementById('settingsView').classList.toggle('hidden',view!=='settings');
+  document.getElementById('inventoryView').classList.toggle('hidden',view!=='inventory');
   document.getElementById('attTab').classList.toggle('active',view==='att');
   document.getElementById('cashTab').classList.toggle('active',view==='cash');
   document.getElementById('adminTab').classList.toggle('active',view==='admin');
+  document.getElementById('inventoryTab').classList.toggle('active',view==='inventory');
   document.getElementById('pageTitle').textContent=view==='att'?'Atendimento':view==='cash'?'Caixa':'Administrador';
   if (view==='admin') { document.getElementById('pageTitle').textContent='Administrador'; document.getElementById('pageSub').textContent='Gerencie custos, vendas e lucro dos produtos.'; loadAdminReport(); }
   else if (view==='settings') { document.getElementById('pageTitle').textContent='Configurações'; document.getElementById('pageSub').textContent='Gerencie os acessos da equipe do restaurante.'; loadStaffUsers(); }
+  else if (view==='inventory') { document.getElementById('pageTitle').textContent='Estoque'; document.getElementById('pageSub').textContent=currentRole==='admin'?'Gerencie categorias e quantidades dos produtos em unidade.':'Consulte a quantidade disponível por categoria.'; loadInventory(true); }
   else document.getElementById('pageSub').textContent=view==='att'?'Registre as comandas e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada comanda.';
 }
 function toggleUserMenu(event) {
