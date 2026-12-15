@@ -185,8 +185,12 @@ function render() {
     return `<div class="category">${category}</div>${rows}${beverageOptions}`;
   }).join('');
   const order=orderFor(selected);
-  document.getElementById('cartSub').textContent=order?`${order.items.reduce((sum,item)=>sum+item.qty,0)} item(ns) · ${commandLabel(order)}`:'Os itens aparecem aqui';
-  document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${escapeHtml(item.name)}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta comanda.<br>Adicione pelo cardápio ao lado.</div>';
+  const itemCount=order?.items.reduce((sum,item)=>sum+item.qty,0)||0;
+  const cartItems=document.getElementById('cartItems'),hasCartItems=Boolean(order?.items.length);
+  document.getElementById('cartSub').textContent=order?`${itemCount} ${itemCount===1?'item':'itens'} · ${commandLabel(order)}`:'Os itens aparecem aqui';
+  cartItems.classList.toggle('empty',!hasCartItems);
+  cartItems.classList.toggle('has-items',hasCartItems);
+  cartItems.innerHTML=hasCartItems?order.items.map((item,index)=>`<div class="cart-row"><span>${escapeHtml(item.name)}</span><div class="qty"><button aria-label="Diminuir ${escapeHtml(item.name)}" onclick="changeQty(${index},-1)">−</button><span>${item.qty}</span><button aria-label="Aumentar ${escapeHtml(item.name)}" onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta comanda.<br>Adicione pelo cardápio ao lado.</div>';
   document.getElementById('cartTotal').textContent=money(totals(order));
   document.getElementById('tickets').innerHTML=cashOrders.length?cashOrders.map(order=>`<div class="ticket"><div><h3>${escapeHtml(commandLabel(order))} <span style="color:#a2aaa5;font-weight:500">· ${order.items.reduce((sum,item)=>sum+item.qty,0)} itens</span></h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}${order.note?`<br>Obs.: ${escapeHtml(order.note)}`:''}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · Atualizado às ${order.time}</p></div><span class="value">${money(totals(order))}</span><div class="ticket-actions"><span class="badge">Em aberto</span><button class="smallbtn" onclick="closeTable(${order.table})">Fechar conta</button></div></div>`).join(''):'<div class="empty">Nenhum pedido em aberto. Quando o atendente enviar um pedido, ele aparecerá aqui.</div>';
   const closed=data.orders.filter(order=>order.closed&&order.items.length>0).slice(0,20);
