@@ -92,7 +92,7 @@ async function openApp() {
   await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
-  if (currentRole==='admin') setView('admin');
+  setView(currentRole==='admin'?'admin':'att');
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer=setInterval(()=>loadOrders(true),2500);
 }
