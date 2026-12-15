@@ -62,3 +62,7 @@ Execute `order-attribution-migration.sql` no SQL Editor do Supabase e publique a
 ## Variações de bebidas
 
 Execute `beverage-variants-migration.sql` no SQL Editor do Supabase para adicionar água com gás, Coca-Cola e Coca-Cola Zero. No cardápio, os grupos **Água** e **Refrigerante** expandem para mostrar as opções. Os preços iniciais das novas opções seguem os valores atuais da categoria e podem ser ajustados pelo administrador.
+
+## Comandas por número ou nome
+
+No SQL Editor do Supabase, execute `comanda-nome-migration.sql` antes de publicar a nova versão. Depois, publique a função `restaurant-api` atualizada e envie `app.js`, `index.html` e o arquivo SQL ao GitHub. A equipe pode abrir uma comanda numerada ou escolher **Por nome**; o nome fica salvo no pedido e aparece no Caixa e no histórico. O app mantém o limite atual de 12 comandas abertas ao mesmo tempo.

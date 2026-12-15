@@ -12,6 +12,7 @@ const menuData = [
 
 let data = {orders:[]};
 let selected = 1;
+let selectedCustomerName = '';
 let tableDetailOpen = false;
 let openBeverageGroup = '';
 let view = 'att';
@@ -24,6 +25,8 @@ let refreshTimer = null;
 const productId = name => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 menuProducts = menuData.flatMap(group=>group.items.map(item=>({id:productId(item[0]),category:group.category,name:item[0],description:item[1],salePrice:item[2],costPrice:null})));
 const money = value => Number(value || 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const commandLabel = order => order?.customerName ? `Comanda · ${order.customerName}` : `Comanda ${String(order?.table ?? selected).padStart(2,'0')}`;
 const currentToken = () => sessionStorage.getItem('mesaCertaToken') || '';
 
 function configured() {
@@ -44,6 +47,7 @@ async function callApi(action, payload = {}, authenticated = true) {
 function clearSession() {
   sessionStorage.removeItem('mesaCertaToken');
   sessionStorage.removeItem('mesaCertaUsername');
+  sessionStorage.removeItem('mesaCertaRole');
   currentUsername = '';
   currentRole = 'staff';
   adminReport = null;
@@ -88,13 +92,13 @@ async function openApp() {
   const badge=document.getElementById('headerUser');
   if (badge) badge.textContent=(currentUsername || 'Equipe').slice(0,2).toUpperCase();
   if (badge) { badge.disabled=currentRole!=='admin'; badge.title=currentRole==='admin'?'Abrir configurações':'Usuário'; }
-        document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
-    setView(currentRole==='admin'?'admin':'att');
-  
+  document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
+  // Troque a interface antes de qualquer chamada de rede; assim a tela de
+  // configurações do admin nunca fica visível durante o login da equipe.
+  setView(currentRole==='admin'?'admin':'att');
   await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
-  setView(currentRole==='admin'?'admin':'att');
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer=setInterval(()=>loadOrders(true),2500);
 }
@@ -112,7 +116,7 @@ async function loadOrders(quiet = false) {
   if (!currentToken()) return false;
   try {
     const result=await callApi('orders');
-    data.orders=(result.orders || []).map(row=>({id:row.id,table:row.table_number,items:row.items||[],note:row.note||'',closed:row.closed,createdBy:row.created_by||'',discountAmount:Number(row.discount_amount||0),paymentMethod:row.payment_method||'',time:new Date(row.updated_at||row.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}));
+    data.orders=(result.orders || []).map(row=>({id:row.id,table:row.table_number,customerName:row.customer_name||'',items:row.items||[],note:row.note||'',closed:row.closed,createdBy:row.created_by||'',discountAmount:Number(row.discount_amount||0),paymentMethod:row.payment_method||'',time:new Date(row.updated_at||row.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}));
     render();
     return true;
   } catch (error) {
@@ -137,7 +141,7 @@ async function loadAdminReport() {
 async function saveOrder(order) {
   render();
   try {
-    await callApi('save-order',{order:{id:order.id,table_number:order.table,items:order.items,note:order.note||'',closed:!!order.closed,discount_amount:Number(order.discountAmount||0),payment_method:order.paymentMethod||null}});
+    await callApi('save-order',{order:{id:order.id,table_number:order.table,customer_name:order.customerName||'',items:order.items,note:order.note||'',closed:!!order.closed,discount_amount:Number(order.discountAmount||0),payment_method:order.paymentMethod||null}});
     await loadOrders(true);
     return true;
   } catch (error) { toast(error.message); return false; }
@@ -146,26 +150,26 @@ function orderFor(table) { return data.orders.find(order=>order.table===table&&!
 function totals(order) { return (order?.items||[]).reduce((sum,item)=>sum+item.price*item.qty,0); }
 function render() {
   const active=data.orders.filter(order=>!order.closed),total=active.reduce((sum,order)=>sum+totals(order),0);
-  document.getElementById('occupied').textContent=`${new Set(active.map(order=>order.table)).size} / 12`;
+  document.getElementById('occupied').textContent=`${active.length} / 12`;
   document.getElementById('openCount').textContent=active.length;
   document.getElementById('grandTotal').textContent=money(total);
   document.getElementById('cashOpen').textContent=active.length;
   document.getElementById('cashValue').textContent=money(total);
   document.getElementById('tables').innerHTML=Array.from({length:12},(_,index)=>{
     const table=index+1,order=orderFor(table);
-    return `<button class="table-card ${order?'busy':''} ${selected===table?'selected':''}" onclick="selectTable(${table})"><span class="num">Mesa ${String(table).padStart(2,'0')}</span><span class="status">${order?'● Em atendimento':'○ Livre'}</span>${order?`<small class="attendant">Atendente: ${order.createdBy||'Não identificado'}</small><div class="amount">${money(totals(order))}</div>`:''}</button>`;
+    return `<button class="table-card ${order?'busy':''} ${selected===table?'selected':''}" onclick="selectTable(${table})"><span class="num">${escapeHtml(commandLabel(order||{table}))}</span><span class="status">${order?'● Em atendimento':'○ Livre'}</span>${order?`<small class="attendant">Atendente: ${escapeHtml(order.createdBy||'Não identificado')}</small><div class="amount">${money(totals(order))}</div>`:''}</button>`;
   }).join('');
+  const focusedOrder=orderFor(selected);
   document.getElementById('tables').classList.toggle('hidden',tableDetailOpen);
   document.getElementById('tableFocus').classList.toggle('hidden',!tableDetailOpen);
   document.getElementById('tableListHead').classList.toggle('hidden',tableDetailOpen);
-  document.getElementById('focusTableName').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
-  const focusedOrder=orderFor(selected);
-  document.getElementById('focusTableSub').textContent=focusedOrder?`Em atendimento · ${focusedOrder.createdBy||'Atendente não identificado'}`:'Mesa livre · novo pedido';
+  document.getElementById('focusTableName').textContent=commandLabel(focusedOrder||{table:selected,customerName:selectedCustomerName});
+  document.getElementById('focusTableSub').textContent=focusedOrder?`Em atendimento · ${focusedOrder.createdBy||'Atendente não identificado'}`:'Comanda livre · novo pedido';
   if (view==='att') {
-    document.getElementById('pageTitle').textContent=tableDetailOpen?`Mesa ${String(selected).padStart(2,'0')}`:'Atendimento';
-    document.getElementById('pageSub').textContent=tableDetailOpen?'Lance os itens desta mesa e envie o pedido ao caixa.':'Registre os pedidos e envie tudo para o caixa.';
+    document.getElementById('pageTitle').textContent=tableDetailOpen?commandLabel(focusedOrder||{table:selected,customerName:selectedCustomerName}):'Atendimento';
+    document.getElementById('pageSub').textContent=tableDetailOpen?'Lance os itens desta comanda e envie o pedido ao caixa.':'Registre as comandas e envie tudo para o caixa.';
   }
-  document.getElementById('tableHeading').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
+  document.getElementById('tableHeading').textContent=commandLabel(focusedOrder||{table:selected,customerName:selectedCustomerName});
   document.getElementById('tableSub').textContent=orderFor(selected)?'Adicione novos itens à conta':'O pedido será enviado ao caixa';
   const groupedProducts=menuProducts.reduce((groups,product)=>{(groups[product.category]??=[]).push(product);return groups;},{});
   const beverageIds=new Set(['agua-sem-gas','agua-com-gas','refrigerante','coca-cola','coca-cola-zero']);
@@ -181,14 +185,30 @@ function render() {
     return `<div class="category">${category}</div>${rows}${beverageOptions}`;
   }).join('');
   const order=orderFor(selected);
-  document.getElementById('cartSub').textContent=order?`${order.items.reduce((sum,item)=>sum+item.qty,0)} item(ns) · Mesa ${String(selected).padStart(2,'0')}`:'Os itens aparecem aqui';
-  document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${item.name}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta mesa.<br>Adicione pelo cardápio ao lado.</div>';
+  document.getElementById('cartSub').textContent=order?`${order.items.reduce((sum,item)=>sum+item.qty,0)} item(ns) · ${commandLabel(order)}`:'Os itens aparecem aqui';
+  document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${escapeHtml(item.name)}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta comanda.<br>Adicione pelo cardápio ao lado.</div>';
   document.getElementById('cartTotal').textContent=money(totals(order));
-  document.getElementById('tickets').innerHTML=active.length?active.map(order=>`<div class="ticket"><div><h3>Mesa ${String(order.table).padStart(2,'0')} <span style="color:#a2aaa5;font-weight:500">· ${order.items.reduce((sum,item)=>sum+item.qty,0)} itens</span></h3><p>${order.items.map(item=>`${item.qty}× ${item.name}`).join(' · ')}${order.note?`<br>Obs.: ${order.note}`:''}<br>Atendente: ${order.createdBy||'Não identificado'} · Atualizado às ${order.time}</p></div><span class="value">${money(totals(order))}</span><div class="ticket-actions"><span class="badge">Em aberto</span><button class="smallbtn" onclick="closeTable(${order.table})">Fechar conta</button></div></div>`).join(''):'<div class="empty">Nenhum pedido em aberto. Quando o atendente enviar um pedido, ele aparecerá aqui.</div>';
+  document.getElementById('tickets').innerHTML=active.length?active.map(order=>`<div class="ticket"><div><h3>${escapeHtml(commandLabel(order))} <span style="color:#a2aaa5;font-weight:500">· ${order.items.reduce((sum,item)=>sum+item.qty,0)} itens</span></h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}${order.note?`<br>Obs.: ${escapeHtml(order.note)}`:''}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · Atualizado às ${order.time}</p></div><span class="value">${money(totals(order))}</span><div class="ticket-actions"><span class="badge">Em aberto</span><button class="smallbtn" onclick="closeTable(${order.table})">Fechar conta</button></div></div>`).join(''):'<div class="empty">Nenhum pedido em aberto. Quando o atendente enviar um pedido, ele aparecerá aqui.</div>';
   const closed=data.orders.filter(order=>order.closed&&order.items.length>0).slice(0,20);
-  document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>Mesa ${String(order.table).padStart(2,'0')}</h3><p>${order.items.map(item=>`${item.qty}× ${item.name}`).join(' · ')}<br>Atendente: ${order.createdBy||'Não identificado'} · ${order.time}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
+  document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>${escapeHtml(commandLabel(order))}</h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · ${order.time}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
 }
-function selectTable(table) { selected=table; tableDetailOpen=true; render(); }
+function selectTable(table) { selected=table; selectedCustomerName=orderFor(table)?.customerName||''; tableDetailOpen=true; render(); }
+function openNamedCommand() { const input=document.getElementById('customerNameInput'); input.value=''; document.getElementById('customerNameModal').classList.remove('hidden'); input.focus(); }
+function closeNamedCommand() { document.getElementById('customerNameModal').classList.add('hidden'); }
+function chooseNamedCommand(event) {
+  event.preventDefault();
+  const name=document.getElementById('customerNameInput').value.trim().slice(0,80);
+  if (!name) { toast('Digite o nome do cliente.'); return; }
+  const existing=data.orders.find(order=>!order.closed&&order.customerName.toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'));
+  if (existing) { selected=existing.table; selectedCustomerName=existing.customerName; }
+  else {
+    const occupied=new Set(data.orders.filter(order=>!order.closed).map(order=>order.table));
+    selected=Array.from({length:12},(_,i)=>i+1).find(table=>!occupied.has(table));
+    if (!selected) { toast('As 12 comandas estão em uso.'); return; }
+    selectedCustomerName=name;
+  }
+  closeNamedCommand(); tableDetailOpen=true; render();
+}
 function showAllTables() { tableDetailOpen=false; render(); }
 function toggleBeverageGroup(group) { openBeverageGroup=openBeverageGroup===group?'':group; render(); }
 async function addItem(id) {
@@ -201,7 +221,7 @@ async function addItem(id) {
     const button=document.querySelector(`[data-product-id="${id}"]`);
     button?.classList.add('just-added');
     if (button) setTimeout(()=>button.classList.remove('just-added'),900);
-    toast(`${product.name} adicionado à Mesa ${String(selected).padStart(2,'0')}.`);
+    toast(`${product.name} adicionado à ${commandLabel(order)}.`);
   }
 }
 async function changeQty(index,by) {
@@ -216,13 +236,13 @@ async function sendOrder() {
   const order=orderFor(selected);
   if (!order?.items.length) { toast('Adicione pelo menos um item ao pedido.'); return; }
   order.note=document.getElementById('note').value.trim();
-  if (await saveOrder(order)) { document.getElementById('note').value=''; toast(`Pedido da Mesa ${String(selected).padStart(2,'0')} enviado ao caixa.`); }
+  if (await saveOrder(order)) { document.getElementById('note').value=''; toast(`Pedido da ${commandLabel(order)} enviado ao caixa.`); }
 }
 let checkoutOrderId=null;
 function closeTable(table) {
   const order=orderFor(table); if (!order) return;
   checkoutOrderId=order.id;
-  document.getElementById('checkoutTable').textContent=`Mesa ${String(table).padStart(2,'0')} · escolha o desconto e a forma de pagamento.`;
+  document.getElementById('checkoutTable').textContent=`${commandLabel(order)} · escolha o desconto e a forma de pagamento.`;
   document.getElementById('discountType').value='percent';
   document.getElementById('discountValue').value='0';
   document.getElementById('paymentMethod').value='';
@@ -255,7 +275,7 @@ async function confirmCheckout(event) {
   order.paymentMethod=method;
   order.closed=true;
   document.getElementById('confirmCheckoutButton').disabled=true;
-  if (await saveOrder(order)) { const table=order.table; closeCheckout(); toast(`Conta da Mesa ${String(table).padStart(2,'0')} fechada.`); }
+  if (await saveOrder(order)) { const label=commandLabel(order); closeCheckout(); toast(`Conta da ${label} fechada.`); }
   else document.getElementById('confirmCheckoutButton').disabled=false;
 }
 function setView(nextView) {
@@ -273,7 +293,7 @@ function setView(nextView) {
   document.getElementById('pageTitle').textContent=view==='att'?'Atendimento':view==='cash'?'Caixa':'Administrador';
   if (view==='admin') { document.getElementById('pageTitle').textContent='Administrador'; document.getElementById('pageSub').textContent='Gerencie custos, vendas e lucro dos produtos.'; loadAdminReport(); }
   else if (view==='settings') { document.getElementById('pageTitle').textContent='Configurações'; document.getElementById('pageSub').textContent='Gerencie os acessos da equipe do restaurante.'; loadStaffUsers(); }
-  else document.getElementById('pageSub').textContent=view==='att'?'Registre os pedidos e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada mesa.';
+  else document.getElementById('pageSub').textContent=view==='att'?'Registre as comandas e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada comanda.';
 }
 function toggleUserMenu(event) {
   event?.stopPropagation();
@@ -344,7 +364,7 @@ async function setStaffActive(username,active) {
   try { await callApi('set-staff-active',{username,active}); await loadStaffUsers(); toast(`Acesso de ${username} ${active?'reativado':'desativado'}.`); }
   catch (error) { toast(error.message); }
 }
-function goHome() { selected=1; setView('att'); render(); }
+function goHome() { selected=1; selectedCustomerName=orderFor(1)?.customerName||''; setView('att'); render(); }
 let toastTimer;
 function toast(message) { const element=document.getElementById('toast'); element.textContent=message; element.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>element.classList.remove('show'),3000); }
 document.addEventListener('DOMContentLoaded',init);
