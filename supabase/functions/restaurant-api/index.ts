@@ -63,8 +63,8 @@ Deno.serve(async request => {
   const {data:session,error:sessionLookupError} = await db.from('staff_sessions')
     .select('username,expires_at').eq('token_hash',tokenHash).gt('expires_at',new Date().toISOString()).maybeSingle();
   if (sessionLookupError || !session) return json({error:'Sessão encerrada. Entre novamente.'},401);
-  const {data:account,error:accountError}=await db.from('staff_accounts').select('role').eq('username',session.username).maybeSingle();
-  if (accountError || !account) return json({error:'Conta da equipe não encontrada.'},401);
+  const {data:account,error:accountError}=await db.from('staff_accounts').select('role,active').eq('username',session.username).maybeSingle();
+  if (accountError || !account || !account.active) return json({error:'Conta da equipe não encontrada ou desativada.'},401);
   const isAdmin=account.role==='admin';
 
   if (action === 'logout') {
@@ -118,6 +118,41 @@ Deno.serve(async request => {
     }
     const rows=(products||[]).map(product=>({id:product.id,name:product.name,quantity_sold:aggregates.get(product.id)?.quantity_sold||0,revenue:aggregates.get(product.id)?.revenue||0,profit:aggregates.get(product.id)?.profit??(aggregates.has(product.id)?null:0)}));
     return json({products:rows,totals:{revenue:revenueTotal,cost:costTotal,profit:missing?null:profitTotal,missing_cost_items:missing}});
+  }
+  if (action === 'staff-users') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const {data:users,error}=await db.from('staff_accounts').select('username,role,active,created_at').order('username');
+    if (error) return json({error:'Não foi possível carregar os usuários.'},500);
+    return json({users});
+  }
+  if (action === 'create-staff-user') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const username=String(body.username||'').trim().toLowerCase(),password=String(body.password||'');
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)||username==='admin'||password.length<8||password.length>256) return json({error:'Use um usuário válido e uma senha com pelo menos 8 caracteres.'},400);
+    const {data:created,error}=await db.rpc('admin_create_staff_account',{p_username:username,p_password:password});
+    if (error) return json({error:'Não foi possível criar o usuário.'},500);
+    if (!created) return json({error:'Esse nome de usuário já está cadastrado.'},409);
+    return json({ok:true});
+  }
+  if (action === 'reset-staff-password') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const username=String(body.username||'').trim().toLowerCase(),password=String(body.password||'');
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)||username==='admin'||password.length<8||password.length>256) return json({error:'Selecione uma conta da equipe e use uma senha com pelo menos 8 caracteres.'},400);
+    const {data:updated,error}=await db.rpc('admin_reset_staff_password',{p_username:username,p_password:password});
+    if (error) return json({error:'Não foi possível redefinir a senha.'},500);
+    if (!updated) return json({error:'Conta da equipe não encontrada.'},404);
+    await db.from('staff_sessions').delete().eq('username',username);
+    return json({ok:true});
+  }
+  if (action === 'set-staff-active') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const username=String(body.username||'').trim().toLowerCase(),active=body.active===true;
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)||username==='admin') return json({error:'Conta inválida.'},400);
+    const {data:updated,error}=await db.from('staff_accounts').update({active}).eq('username',username).eq('role','staff').select('username').maybeSingle();
+    if (error) return json({error:'Não foi possível atualizar a conta.'},500);
+    if (!updated) return json({error:'Conta da equipe não encontrada.'},404);
+    if (!active) await db.from('staff_sessions').delete().eq('username',username);
+    return json({ok:true});
   }
   if (action === 'save-order') {
     const order = body.order as Record<string,unknown> | undefined;
