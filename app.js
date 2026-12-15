@@ -12,6 +12,7 @@ const menuData = [
 
 let data = {orders:[]};
 let selected = 1;
+let tableDetailOpen = false;
 let view = 'att';
 let currentUsername = '';
 let currentRole = 'staff';
@@ -151,6 +152,11 @@ function render() {
     const table=index+1,order=orderFor(table);
     return `<button class="table-card ${order?'busy':''} ${selected===table?'selected':''}" onclick="selectTable(${table})"><span class="num">Mesa ${String(table).padStart(2,'0')}</span><span class="status">${order?'● Em atendimento':'○ Livre'}</span>${order?`<small class="attendant">Atendente: ${order.createdBy||'Não identificado'}</small><div class="amount">${money(totals(order))}</div>`:''}</button>`;
   }).join('');
+  document.getElementById('tables').classList.toggle('hidden',tableDetailOpen);
+  document.getElementById('tableFocus').classList.toggle('hidden',!tableDetailOpen);
+  document.getElementById('focusTableName').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
+  const focusedOrder=orderFor(selected);
+  document.getElementById('focusTableSub').textContent=focusedOrder?`Em atendimento · ${focusedOrder.createdBy||'Atendente não identificado'}`:'Mesa livre · novo pedido';
   document.getElementById('tableHeading').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
   document.getElementById('tableSub').textContent=orderFor(selected)?'Adicione novos itens à conta':'O pedido será enviado ao caixa';
   const groupedProducts=menuProducts.reduce((groups,product)=>{(groups[product.category]??=[]).push(product);return groups;},{});
@@ -163,7 +169,8 @@ function render() {
   const closed=data.orders.filter(order=>order.closed&&order.items.length>0).slice(0,20);
   document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>Mesa ${String(order.table).padStart(2,'0')}</h3><p>${order.items.map(item=>`${item.qty}× ${item.name}`).join(' · ')}<br>Atendente: ${order.createdBy||'Não identificado'} · ${order.time}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
 }
-function selectTable(table) { selected=table; render(); }
+function selectTable(table) { selected=table; tableDetailOpen=true; render(); }
+function showAllTables() { tableDetailOpen=false; render(); }
 async function addItem(id) {
   const product=menuProducts.find(entry=>entry.id===id); if (!product) return;
   let order=orderFor(selected);
