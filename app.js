@@ -154,9 +154,14 @@ function render() {
   }).join('');
   document.getElementById('tables').classList.toggle('hidden',tableDetailOpen);
   document.getElementById('tableFocus').classList.toggle('hidden',!tableDetailOpen);
+  document.getElementById('tableListHead').classList.toggle('hidden',tableDetailOpen);
   document.getElementById('focusTableName').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
   const focusedOrder=orderFor(selected);
   document.getElementById('focusTableSub').textContent=focusedOrder?`Em atendimento · ${focusedOrder.createdBy||'Atendente não identificado'}`:'Mesa livre · novo pedido';
+  if (view==='att') {
+    document.getElementById('pageTitle').textContent=tableDetailOpen?`Mesa ${String(selected).padStart(2,'0')}`:'Atendimento';
+    document.getElementById('pageSub').textContent=tableDetailOpen?'Lance os itens desta mesa e envie o pedido ao caixa.':'Registre os pedidos e envie tudo para o caixa.';
+  }
   document.getElementById('tableHeading').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
   document.getElementById('tableSub').textContent=orderFor(selected)?'Adicione novos itens à conta':'O pedido será enviado ao caixa';
   const groupedProducts=menuProducts.reduce((groups,product)=>{(groups[product.category]??=[]).push(product);return groups;},{});
