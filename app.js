@@ -88,7 +88,9 @@ async function openApp() {
   const badge=document.getElementById('headerUser');
   if (badge) badge.textContent=(currentUsername || 'Equipe').slice(0,2).toUpperCase();
   if (badge) { badge.disabled=currentRole!=='admin'; badge.title=currentRole==='admin'?'Abrir configurações':'Usuário'; }
-  document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
+        document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
+    setView(currentRole==='admin'?'admin':'att');
+  
   await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
