@@ -13,6 +13,7 @@ const menuData = [
 let data = {orders:[]};
 let selected = 1;
 let tableDetailOpen = false;
+let openBeverageGroup = '';
 let view = 'att';
 let currentUsername = '';
 let currentRole = 'staff';
@@ -165,7 +166,18 @@ function render() {
   document.getElementById('tableHeading').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
   document.getElementById('tableSub').textContent=orderFor(selected)?'Adicione novos itens à conta':'O pedido será enviado ao caixa';
   const groupedProducts=menuProducts.reduce((groups,product)=>{(groups[product.category]??=[]).push(product);return groups;},{});
-  document.getElementById('menu').innerHTML=Object.entries(groupedProducts).map(([category,products])=>`<div class="category">${category}</div>`+products.map(product=>`<div class="item"><div class="item-info"><strong>${product.name}</strong><small>${product.description}</small></div><span class="price">${money(product.salePrice)}</span><button class="add" aria-label="Adicionar ${product.name}" onclick="addItem('${product.id}')">+</button></div>`).join('')).join('');
+  const beverageIds=new Set(['agua-sem-gas','agua-com-gas','refrigerante','coca-cola','coca-cola-zero']);
+  const beverageGroupMarkup=(group,title,subtitle,ids)=>{
+    const expanded=openBeverageGroup===group;
+    const products=ids.map(id=>menuProducts.find(product=>product.id===id)).filter(Boolean);
+    return `<div class="item beverage-group"><div class="item-info"><strong>${title}</strong><small>${subtitle}</small></div><button class="smallbtn" aria-expanded="${expanded}" onclick="toggleBeverageGroup('${group}')">${expanded?'Fechar':'Escolher'}</button></div>${expanded?`<div class="variant-list">${products.map(product=>`<button class="variant-option" onclick="addItem('${product.id}')"><span>${product.id==='refrigerante'?'Outro refrigerante':product.name}</span><b>${money(product.salePrice)}</b></button>`).join('')}</div>`:''}`;
+  };
+  document.getElementById('menu').innerHTML=Object.entries(groupedProducts).map(([category,products])=>{
+    const visibleProducts=category==='Bebidas'?products.filter(product=>!beverageIds.has(product.id)):products;
+    const rows=visibleProducts.map(product=>`<div class="item"><div class="item-info"><strong>${product.name}</strong><small>${product.description}</small></div><span class="price">${money(product.salePrice)}</span><button class="add" aria-label="Adicionar ${product.name}" onclick="addItem('${product.id}')">+</button></div>`).join('');
+    const beverageOptions=category==='Bebidas'?beverageGroupMarkup('agua','Água','Com gás ou sem gás',['agua-sem-gas','agua-com-gas'])+beverageGroupMarkup('refrigerantes','Refrigerante','Coca-Cola, Coca-Cola Zero e outras opções',['coca-cola','coca-cola-zero','refrigerante']):'';
+    return `<div class="category">${category}</div>${rows}${beverageOptions}`;
+  }).join('');
   const order=orderFor(selected);
   document.getElementById('cartSub').textContent=order?`${order.items.reduce((sum,item)=>sum+item.qty,0)} item(ns) · Mesa ${String(selected).padStart(2,'0')}`:'Os itens aparecem aqui';
   document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${item.name}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta mesa.<br>Adicione pelo cardápio ao lado.</div>';
@@ -176,6 +188,7 @@ function render() {
 }
 function selectTable(table) { selected=table; tableDetailOpen=true; render(); }
 function showAllTables() { tableDetailOpen=false; render(); }
+function toggleBeverageGroup(group) { openBeverageGroup=openBeverageGroup===group?'':group; render(); }
 async function addItem(id) {
   const product=menuProducts.find(entry=>entry.id===id); if (!product) return;
   let order=orderFor(selected);

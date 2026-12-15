@@ -58,3 +58,7 @@ Para ativar essa gestão, execute `admin-user-management.sql` no SQL Editor do S
 ## Identificação do atendente por pedido
 
 Execute `order-attribution-migration.sql` no SQL Editor do Supabase e publique a versão atualizada da Edge Function. Os pedidos novos guardam o usuário que iniciou o atendimento; o nome aparece no cartão da mesa, no pedido do Caixa e no histórico. Pedidos anteriores à migration ficam como não identificados.
+
+## Variações de bebidas
+
+Execute `beverage-variants-migration.sql` no SQL Editor do Supabase para adicionar água com gás, Coca-Cola e Coca-Cola Zero. No cardápio, os grupos **Água** e **Refrigerante** expandem para mostrar as opções. Os preços iniciais das novas opções seguem os valores atuais da categoria e podem ser ajustados pelo administrador.
