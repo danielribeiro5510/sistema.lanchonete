@@ -74,13 +74,50 @@ Deno.serve(async request => {
   if (action === 'orders') {
     const {data:orders,error} = await db.from('orders').select('*').eq('restaurant_id',RESTAURANT_ID).order('created_at',{ascending:false});
     if (error) return json({error:'Não foi possível carregar os pedidos.'},500);
-    const safeOrders=isAdmin?orders:(orders||[]).map(order=>({...order,items:(order.items||[]).map((item:Record<string,unknown>)=>{const {cost_at_sale,...safeItem}=item;return safeItem;})}));
+    const safeOrders=(orders||[]).map(order=>{const {inventory_sent,...safeOrder}=order;return isAdmin?safeOrder:{...safeOrder,items:(order.items||[]).map((item:Record<string,unknown>)=>{const {cost_at_sale,...safeItem}=item;return safeItem;})};});
     return json({orders:safeOrders});
   }
   if (action === 'products') {
     const {data:products,error}=await db.from('restaurant_products').select('*').eq('active',true).order('category').order('name');
     if (error) return json({error:'Não foi possível carregar os produtos.'},500);
     return json({products:(products||[]).map(product=>isAdmin?product:(({cost_price,...safe})=>safe)(product))});
+  }
+  if (action === 'inventory') {
+    const {data:items,error}=await db.from('inventory_items').select('id,category,name,quantity,unit,product_id').eq('active',true).order('category').order('name');
+    if (error) return json({error:'Não foi possível carregar o estoque.'},500);
+    return json({items:(items||[]).map(({id,category,name,quantity,unit,product_id})=>isAdmin?{id,category,name,quantity,unit,product_id}:{id,category,name,quantity,unit})});
+  }
+  if (action === 'save-inventory-item') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const id=String(body.inventory_item_id||'').trim();
+    const name=String(body.name||'').trim().slice(0,100);
+    const category=String(body.category||'').trim().slice(0,50);
+    const quantity=Number(body.quantity);
+    const productId=String(body.product_id||'').trim();
+    if ((id&&!/^[0-9a-f-]{36}$/i.test(id))||name.length<1||category.length<1||!Number.isSafeInteger(quantity)||quantity<0||quantity>2147483647||(productId&&!/^[a-z0-9-]{1,100}$/i.test(productId))) return json({error:'Informe nome, categoria e quantidade válida.'},400);
+    const values={name,category,quantity,product_id:productId||null,unit:'unidades',updated_at:new Date().toISOString()};
+    const result=id
+      ? await db.from('inventory_items').update(values).eq('id',id).eq('active',true).select('id').maybeSingle()
+      : await db.from('inventory_items').insert(values).select('id').single();
+    if (result.error?.code==='23505') return json({error:'Já existe um item com esse nome nessa categoria.'},409);
+    if (result.error||!result.data) return json({error:'Não foi possível salvar o item do estoque.'},500);
+    return json({ok:true,id:result.data.id});
+  }
+  if (action === 'delete-inventory-item') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const id=String(body.inventory_item_id||'').trim();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return json({error:'Item de estoque inválido.'},400);
+    const {data:removed,error}=await db.from('inventory_items').update({active:false,updated_at:new Date().toISOString()}).eq('id',id).eq('active',true).select('id').maybeSingle();
+    if (error) return json({error:'Não foi possível remover o item do estoque.'},500);
+    if (!removed) return json({error:'Esse item não está mais no estoque.'},404);
+    return json({ok:true});
+  }
+  if (action === 'send-order') {
+    const id=String(body.order_id||'').trim();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return json({error:'Pedido inválido.'},400);
+    const {error}=await db.rpc('send_order_with_inventory',{p_order_id:id,p_restaurant_id:RESTAURANT_ID});
+    if (error) return json({error:error.message||'Não foi possível descontar os itens do estoque.'},409);
+    return json({ok:true});
   }
   if (action === 'update-product') {
     if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
