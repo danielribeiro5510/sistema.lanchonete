@@ -426,13 +426,18 @@ async function setStaffActive(username,active) {
   catch (error) { toast(error.message); }
 }
 function goHome() {
+  closeNamedCommand();
+  closeCheckout();
+  closeResetPassword();
+  closeUserMenu();
+  editingCommandTable=null;
   tableDetailOpen=false;
   selected=1;
   selectedCustomerName=orderFor(1)?.customerName||'';
   openBeverageGroup='';
   setView('att');
   render();
-  window.scrollTo({top:0,behavior:'smooth'});
+  window.scrollTo({top:0,behavior:'auto'});
 }
 let toastTimer;
 function toast(message) { const element=document.getElementById('toast'); element.textContent=message; element.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>element.classList.remove('show'),3000); }
