@@ -87,7 +87,6 @@ async function openApp() {
   if (badge) badge.textContent=(currentUsername || 'Equipe').slice(0,2).toUpperCase();
   if (badge) { badge.disabled=currentRole!=='admin'; badge.title=currentRole==='admin'?'Abrir configurações':'Usuário'; }
   document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
-  document.getElementById('settingsTab').classList.toggle('hidden',currentRole!=='admin');
   await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
@@ -238,13 +237,19 @@ function setView(nextView) {
   document.getElementById('attTab').classList.toggle('active',view==='att');
   document.getElementById('cashTab').classList.toggle('active',view==='cash');
   document.getElementById('adminTab').classList.toggle('active',view==='admin');
-  document.getElementById('settingsTab').classList.toggle('active',view==='settings');
   document.getElementById('pageTitle').textContent=view==='att'?'Atendimento':view==='cash'?'Caixa':'Administrador';
   if (view==='admin') { document.getElementById('pageTitle').textContent='Administrador'; document.getElementById('pageSub').textContent='Gerencie custos, vendas e lucro dos produtos.'; loadAdminReport(); }
   else if (view==='settings') { document.getElementById('pageTitle').textContent='Configurações'; document.getElementById('pageSub').textContent='Gerencie os acessos da equipe do restaurante.'; loadStaffUsers(); }
   else document.getElementById('pageSub').textContent=view==='att'?'Registre os pedidos e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada mesa.';
 }
-function openSettings() { if (currentRole==='admin') setView('settings'); }
+function toggleUserMenu(event) {
+  event?.stopPropagation();
+  if (currentRole!=='admin') return;
+  const menu=document.getElementById('userMenu'); menu.classList.toggle('hidden');
+  document.getElementById('headerUser').setAttribute('aria-expanded',String(!menu.classList.contains('hidden')));
+}
+function closeUserMenu() { document.getElementById('userMenu')?.classList.add('hidden'); document.getElementById('headerUser')?.setAttribute('aria-expanded','false'); }
+function openSettings() { closeUserMenu(); if (currentRole==='admin') setView('settings'); }
 function renderAdmin() {
   if (currentRole!=='admin'||!adminReport) return;
   document.getElementById('adminRevenue').textContent=money(adminReport.totals.revenue||0);
@@ -310,3 +315,4 @@ function goHome() { selected=1; setView('att'); render(); }
 let toastTimer;
 function toast(message) { const element=document.getElementById('toast'); element.textContent=message; element.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>element.classList.remove('show'),3000); }
 document.addEventListener('DOMContentLoaded',init);
+document.addEventListener('click',closeUserMenu);
