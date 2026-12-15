@@ -165,7 +165,7 @@ Deno.serve(async request => {
     const payment=order.payment_method==null?'':String(order.payment_method);
     if (!Number.isFinite(discount)||discount<0||discount>subtotal||(!closed&&(discount!==0||payment))||(closed&&items.length>0&&!['dinheiro','cartao','pix'].includes(payment))) return json({error:'Confira o desconto e a forma de pagamento.'},400);
     const [{data:previous},{data:catalog}]=await Promise.all([
-      db.from('orders').select('items').eq('id',order.id).maybeSingle(),
+      db.from('orders').select('items,created_by').eq('id',order.id).maybeSingle(),
       db.from('restaurant_products').select('id,name,cost_price').eq('active',true),
     ]);
     const oldItems=Array.isArray(previous?.items)?previous.items as Record<string,unknown>[]:[];
@@ -176,7 +176,7 @@ Deno.serve(async request => {
       const old=oldItems.find(line=>String(line.product_id||'')===(product?.id||productId)||String(line.name||'')===String(item.name||''));
       return {...item,...(product?{product_id:product.id}:{}),cost_at_sale:old?.cost_at_sale??product?.cost_price??null};
     });
-    const row = {id:order.id,restaurant_id:RESTAURANT_ID,table_number:table,items:normalizedItems,note:String(order.note || '').slice(0,1000),closed,discount_amount:discount,payment_method:payment||null,updated_at:new Date().toISOString()};
+    const row = {id:order.id,restaurant_id:RESTAURANT_ID,table_number:table,items:normalizedItems,created_by:previous?previous.created_by||null:session.username,note:String(order.note || '').slice(0,1000),closed,discount_amount:discount,payment_method:payment||null,updated_at:new Date().toISOString()};
     const {error} = await db.from('orders').upsert(row,{onConflict:'id'});
     if (error) return json({error:'Não foi possível salvar o pedido.'},500);
     return json({ok:true});
