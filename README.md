@@ -51,6 +51,10 @@ Somente o administrador recebe os custos e o relatório de lucro. Os atendentes 
 
 ## Configurações de usuários
 
-Com a sessão de administrador aberta, clique nas iniciais no canto superior direito ou em **Configurações**. A tela permite criar contas de equipe com usuário e senha, redefinir a senha de contas da equipe e ativar/desativar acessos. Cada nova conta recebe o perfil de equipe; as contas administrativas não podem ser alteradas por essa tela.
+Com a sessão de administrador aberta, clique nas iniciais no canto superior direito e depois em **Configurações**. A tela permite criar contas de equipe com usuário e senha, redefinir a senha de contas da equipe e ativar/desativar acessos. Cada nova conta recebe o perfil de equipe; as contas administrativas não podem ser alteradas por essa tela.
 
 Para ativar essa gestão, execute `admin-user-management.sql` no SQL Editor do Supabase, publique `supabase/functions/restaurant-api/index.ts` e atualize `index.html` e `app.js` no GitHub. Senhas precisam ter pelo menos 8 caracteres. A redefinição ou desativação encerra as sessões existentes do usuário.
+
+## Identificação do atendente por pedido
+
+Execute `order-attribution-migration.sql` no SQL Editor do Supabase e publique a versão atualizada da Edge Function. Os pedidos novos guardam o usuário que iniciou o atendimento; o nome aparece no cartão da mesa, no pedido do Caixa e no histórico. Pedidos anteriores à migration ficam como não identificados.
