@@ -14,7 +14,12 @@ let data = {orders:[]};
 let selected = 1;
 let view = 'att';
 let currentUsername = '';
+let currentRole = 'staff';
+let menuProducts = [];
+let adminReport = null;
 let refreshTimer = null;
+const productId = name => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+menuProducts = menuData.flatMap(group=>group.items.map(item=>({id:productId(item[0]),category:group.category,name:item[0],description:item[1],salePrice:item[2],costPrice:null})));
 const money = value => Number(value || 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const currentToken = () => sessionStorage.getItem('mesaCertaToken') || '';
 
@@ -37,6 +42,8 @@ function clearSession() {
   sessionStorage.removeItem('mesaCertaToken');
   sessionStorage.removeItem('mesaCertaUsername');
   currentUsername = '';
+  currentRole = 'staff';
+  adminReport = null;
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
 }
@@ -49,6 +56,7 @@ async function init() {
   const token = currentToken();
   if (!token) { showLogin(); return; }
   currentUsername = sessionStorage.getItem('mesaCertaUsername') || '';
+  currentRole = sessionStorage.getItem('mesaCertaRole') || 'staff';
   await openApp();
 }
 async function doLogin(event) {
@@ -62,7 +70,9 @@ async function doLogin(event) {
     const result = await callApi('login',{username,password},false);
     sessionStorage.setItem('mesaCertaToken',result.token);
     sessionStorage.setItem('mesaCertaUsername',result.username);
+    sessionStorage.setItem('mesaCertaRole',result.role || 'staff');
     currentUsername = result.username;
+    currentRole = result.role || 'staff';
     document.getElementById('loginPassword').value = '';
     await openApp();
   } catch (error) {
@@ -74,8 +84,11 @@ async function openApp() {
   document.getElementById('appContent').classList.remove('hidden');
   const badge=document.getElementById('headerUser');
   if (badge) badge.textContent=(currentUsername || 'Equipe').slice(0,2).toUpperCase();
+  document.getElementById('adminTab').classList.toggle('hidden',currentRole!=='admin');
+  await loadProducts();
   const loaded=await loadOrders(true);
   if (!loaded) return;
+  if (currentRole==='admin') setView('admin');
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer=setInterval(()=>loadOrders(true),2500);
 }
@@ -101,6 +114,20 @@ async function loadOrders(quiet = false) {
     return false;
   }
 }
+async function loadProducts() {
+  if (!currentToken()) return false;
+  try {
+    const result=await callApi('products');
+    if (Array.isArray(result.products) && result.products.length) menuProducts=result.products.map(product=>({id:product.id,category:product.category,name:product.name,description:product.description||'',salePrice:Number(product.sale_price),costPrice:product.cost_price==null?null:Number(product.cost_price)}));
+    render();
+    return true;
+  } catch (error) { toast(error.message); return false; }
+}
+async function loadAdminReport() {
+  if (currentRole!=='admin') return;
+  try { adminReport=await callApi('profit-report'); renderAdmin(); }
+  catch (error) { toast(error.message); }
+}
 async function saveOrder(order) {
   render();
   try {
@@ -124,7 +151,8 @@ function render() {
   }).join('');
   document.getElementById('tableHeading').textContent=`Mesa ${String(selected).padStart(2,'0')}`;
   document.getElementById('tableSub').textContent=orderFor(selected)?'Adicione novos itens à conta':'O pedido será enviado ao caixa';
-  document.getElementById('menu').innerHTML=menuData.map(group=>`<div class="category">${group.category}</div>`+group.items.map(item=>`<div class="item"><div class="item-info"><strong>${item[0]}</strong><small>${item[1]}</small></div><span class="price">${money(item[2])}</span><button class="add" aria-label="Adicionar ${item[0]}" onclick="addItem('${item[0].replaceAll("'","\\'")}',${item[2]})">+</button></div>`).join('')).join('');
+  const groupedProducts=menuProducts.reduce((groups,product)=>{(groups[product.category]??=[]).push(product);return groups;},{});
+  document.getElementById('menu').innerHTML=Object.entries(groupedProducts).map(([category,products])=>`<div class="category">${category}</div>`+products.map(product=>`<div class="item"><div class="item-info"><strong>${product.name}</strong><small>${product.description}</small></div><span class="price">${money(product.salePrice)}</span><button class="add" aria-label="Adicionar ${product.name}" onclick="addItem('${product.id}')">+</button></div>`).join('')).join('');
   const order=orderFor(selected);
   document.getElementById('cartSub').textContent=order?`${order.items.reduce((sum,item)=>sum+item.qty,0)} item(ns) · Mesa ${String(selected).padStart(2,'0')}`:'Os itens aparecem aqui';
   document.getElementById('cartItems').innerHTML=order?.items.length?order.items.map((item,index)=>`<div class="cart-row"><span>${item.name}</span><div class="qty"><button onclick="changeQty(${index},-1)">−</button>${item.qty}<button onclick="changeQty(${index},1)">+</button></div><b class="price">${money(item.qty*item.price)}</b></div>`).join(''):'<div class="empty">Ainda não há itens nesta mesa.<br>Adicione pelo cardápio ao lado.</div>';
@@ -134,11 +162,12 @@ function render() {
   document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>Mesa ${String(order.table).padStart(2,'0')}</h3><p>${order.items.map(item=>`${item.qty}× ${item.name}`).join(' · ')}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'} · ${order.time}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
 }
 function selectTable(table) { selected=table; render(); }
-async function addItem(name,price) {
+async function addItem(id) {
+  const product=menuProducts.find(entry=>entry.id===id); if (!product) return;
   let order=orderFor(selected);
   if (!order) { order={id:crypto.randomUUID(),table:selected,items:[],note:'',closed:false}; data.orders.unshift(order); }
-  const item=order.items.find(entry=>entry.name===name);
-  if (item) item.qty++; else order.items.push({name,price,qty:1});
+  const item=order.items.find(entry=>entry.product_id===id||entry.name===product.name);
+  if (item) item.qty++; else order.items.push({product_id:product.id,name:product.name,price:product.salePrice,qty:1});
   await saveOrder(order);
 }
 async function changeQty(index,by) {
@@ -196,13 +225,34 @@ async function confirmCheckout(event) {
   else document.getElementById('confirmCheckoutButton').disabled=false;
 }
 function setView(nextView) {
+  if (nextView==='admin'&&currentRole!=='admin') { toast('Área exclusiva do administrador.'); return; }
   view=nextView;
   document.getElementById('attView').classList.toggle('hidden',view!=='att');
   document.getElementById('cashView').classList.toggle('hidden',view!=='cash');
+  document.getElementById('adminView').classList.toggle('hidden',view!=='admin');
   document.getElementById('attTab').classList.toggle('active',view==='att');
   document.getElementById('cashTab').classList.toggle('active',view==='cash');
-  document.getElementById('pageTitle').textContent=view==='att'?'Atendimento':'Caixa';
-  document.getElementById('pageSub').textContent=view==='att'?'Registre os pedidos e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada mesa.';
+  document.getElementById('adminTab').classList.toggle('active',view==='admin');
+  document.getElementById('pageTitle').textContent=view==='att'?'Atendimento':view==='cash'?'Caixa':'Administrador';
+  if (view==='admin') { document.getElementById('pageTitle').textContent='Administrador'; document.getElementById('pageSub').textContent='Gerencie custos, vendas e lucro dos produtos.'; loadAdminReport(); }
+  else document.getElementById('pageSub').textContent=view==='att'?'Registre os pedidos e envie tudo para o caixa.':'Confira os itens e o valor consumido em cada mesa.';
+}
+function renderAdmin() {
+  if (currentRole!=='admin'||!adminReport) return;
+  document.getElementById('adminRevenue').textContent=money(adminReport.totals.revenue||0);
+  document.getElementById('adminCost').textContent=money(adminReport.totals.cost||0);
+  document.getElementById('adminProfit').textContent=adminReport.totals.profit==null?'Pendente':money(adminReport.totals.profit);
+  document.getElementById('adminMissing').textContent=adminReport.totals.missing_cost_items||0;
+  const sold=new Map((adminReport.products||[]).map(product=>[product.id,product]));
+  document.getElementById('adminProductRows').innerHTML=menuProducts.map(product=>{const result=sold.get(product.id)||{};return `<tr><td><strong>${product.name}</strong><small>${product.category}</small></td><td><label class="sr-only" for="cost-${product.id}">Custo unitário de ${product.name}</label><input id="cost-${product.id}" class="admin-input" type="number" min="0" step="0.01" value="${product.costPrice??''}" placeholder="Informe o custo"></td><td><label class="sr-only" for="sale-${product.id}">Preço de venda de ${product.name}</label><input id="sale-${product.id}" class="admin-input" type="number" min="0" step="0.01" value="${product.salePrice.toFixed(2)}"></td><td>${result.quantity_sold||0}</td><td>${money(result.revenue||0)}</td><td class="${result.profit==null&&result.quantity_sold?'pending-profit':''}">${result.profit==null?(result.quantity_sold?'Pendente':'—'):money(result.profit)}</td><td><button class="smallbtn" onclick="saveProduct('${product.id}')">Salvar</button></td></tr>`;}).join('');
+}
+async function saveProduct(id) {
+  if (currentRole!=='admin') return;
+  const costField=document.getElementById(`cost-${id}`),saleField=document.getElementById(`sale-${id}`);
+  const cost=costField.value.trim()===''?null:Number(costField.value),sale=Number(saleField.value);
+  if ((cost!==null&&(!Number.isFinite(cost)||cost<0))||!Number.isFinite(sale)||sale<0) { toast('Informe valores válidos para custo e venda.'); return; }
+  try { await callApi('update-product',{product_id:id,cost_price:cost,sale_price:sale}); await loadProducts(); await loadAdminReport(); toast('Produto atualizado.'); }
+  catch (error) { toast(error.message); }
 }
 function goHome() { selected=1; setView('att'); render(); }
 let toastTimer;
