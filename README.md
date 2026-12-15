@@ -65,4 +65,4 @@ Execute `beverage-variants-migration.sql` no SQL Editor do Supabase para adicion
 
 ## Comandas por número ou nome
 
-No SQL Editor do Supabase, execute `comanda-nome-migration.sql` antes de publicar a nova versão. Depois, publique a função `restaurant-api` atualizada e envie `app.js`, `index.html` e o arquivo SQL ao GitHub. A equipe pode abrir uma comanda numerada ou escolher **Por nome**; o nome fica salvo no pedido e aparece no Caixa e no histórico. O app mantém o limite atual de 12 comandas abertas ao mesmo tempo.
+No SQL Editor do Supabase, execute `comanda-nome-migration.sql` e depois `comanda-ilimitada-migration.sql`. Publique também a função `restaurant-api` atualizada e envie `app.js`, `index.html` e os arquivos SQL ao GitHub. As 12 comandas iniciais continuam visíveis e comandas adicionais podem ser abertas pelo nome sem limite prático. Ao abrir uma comanda, use **Alterar nome** para corrigir ou trocar o nome; a mudança será salva no pedido e aparecerá no Caixa e no histórico.

@@ -15,6 +15,7 @@ let selected = 1;
 let selectedCustomerName = '';
 let tableDetailOpen = false;
 let openBeverageGroup = '';
+let editingCommandTable = null;
 let view = 'att';
 let currentUsername = '';
 let currentRole = 'staff';
@@ -150,13 +151,14 @@ function orderFor(table) { return data.orders.find(order=>order.table===table&&!
 function totals(order) { return (order?.items||[]).reduce((sum,item)=>sum+item.price*item.qty,0); }
 function render() {
   const active=data.orders.filter(order=>!order.closed),cashOrders=active.filter(order=>order.items.length>0),total=active.reduce((sum,order)=>sum+totals(order),0);
-  document.getElementById('occupied').textContent=`${active.length} / 12`;
+  document.getElementById('occupied').textContent=`${active.length} abertas`;
   document.getElementById('openCount').textContent=cashOrders.length;
   document.getElementById('grandTotal').textContent=money(total);
   document.getElementById('cashOpen').textContent=cashOrders.length;
   document.getElementById('cashValue').textContent=money(total);
-  document.getElementById('tables').innerHTML=Array.from({length:12},(_,index)=>{
-    const table=index+1,order=orderFor(table);
+  const listedTables=[...Array.from({length:12},(_,index)=>index+1),...new Set(active.map(order=>order.table).filter(table=>table>12))];
+  document.getElementById('tables').innerHTML=listedTables.map(table=>{
+    const order=orderFor(table);
     return `<button class="table-card ${order?'busy':''} ${selected===table?'selected':''}" onclick="selectTable(${table})"><span class="num">${escapeHtml(commandLabel(order||{table}))}</span><span class="status">${order?'● Em atendimento':'○ Livre'}</span>${order?`<small class="attendant">Atendente: ${escapeHtml(order.createdBy||'Não identificado')}</small><div class="amount">${money(totals(order))}</div>`:''}</button>`;
   }).join('');
   const focusedOrder=orderFor(selected);
@@ -197,18 +199,66 @@ function render() {
   document.getElementById('closedTickets').innerHTML=closed.length?closed.map(order=>{const subtotal=totals(order),discount=Math.min(subtotal,Number(order.discountAmount||0)),paid=Math.max(0,subtotal-discount);return `<div class="ticket history-ticket"><div><h3>${escapeHtml(commandLabel(order))}</h3><p>${order.items.map(item=>`${item.qty}× ${escapeHtml(item.name)}`).join(' · ')}<br>Atendente: ${escapeHtml(order.createdBy||'Não identificado')} · ${order.time}<br>Desconto: ${money(discount)} · ${order.paymentMethod?`Pagamento: ${paymentLabel(order.paymentMethod)}`:'Pagamento não informado'}</p></div><span class="value">${money(paid)}</span><span class="badge paid">Fechada</span></div>`}).join(''):'<div class="empty">As contas pagas aparecerão aqui.</div>';
 }
 function selectTable(table) { selected=table; selectedCustomerName=orderFor(table)?.customerName||''; tableDetailOpen=true; render(); }
-function openNamedCommand() { const input=document.getElementById('customerNameInput'); input.value=''; document.getElementById('customerNameModal').classList.remove('hidden'); input.focus(); }
-function closeNamedCommand() { document.getElementById('customerNameModal').classList.add('hidden'); }
+function openNamedCommand() {
+  editingCommandTable=null;
+  document.getElementById('customerNameTitle').textContent='Abrir comanda pelo nome';
+  document.getElementById('customerNameHint').textContent='Digite o nome do cliente. A comanda aparecerá com esse nome para o caixa.';
+  document.getElementById('customerNameSubmit').textContent='Abrir comanda';
+  const input=document.getElementById('customerNameInput'); input.value='';
+  document.getElementById('customerNameModal').classList.remove('hidden'); input.focus();
+}
+async function createNumberedCommand() {
+  const occupied=new Set(data.orders.filter(order=>!order.closed).map(order=>order.table));
+  let table=13;
+  while (occupied.has(table)&&table<2147483647) table++;
+  if (!Number.isSafeInteger(table)||table>2147483647||occupied.has(table)) { toast('Não foi possível gerar um número para a comanda.'); return; }
+  const order={id:crypto.randomUUID(),table,customerName:'',items:[],note:'',closed:false};
+  data.orders.unshift(order); selected=table; selectedCustomerName=''; tableDetailOpen=true; render();
+  if (await saveOrder(order)) return;
+  data.orders=data.orders.filter(item=>item.id!==order.id); tableDetailOpen=false; render();
+}
+function openRenameCommand() {
+  editingCommandTable=selected;
+  document.getElementById('customerNameTitle').textContent='Alterar nome da comanda';
+  document.getElementById('customerNameHint').textContent='O nome atualizado aparecerá na lista, no Caixa e no histórico.';
+  document.getElementById('customerNameSubmit').textContent='Salvar nome';
+  const input=document.getElementById('customerNameInput');
+  input.value=orderFor(selected)?.customerName||selectedCustomerName||'';
+  document.getElementById('customerNameModal').classList.remove('hidden'); input.focus(); input.select();
+}
+function closeNamedCommand() { document.getElementById('customerNameModal').classList.add('hidden'); editingCommandTable=null; }
 async function chooseNamedCommand(event) {
   event.preventDefault();
   const name=document.getElementById('customerNameInput').value.trim().slice(0,80);
   if (!name) { toast('Digite o nome do cliente.'); return; }
+  if (editingCommandTable!==null) {
+    const table=editingCommandTable,order=orderFor(table);
+    const duplicate=data.orders.find(item=>!item.closed&&item.table!==table&&item.customerName.toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'));
+    if (duplicate) { toast('Já existe uma comanda aberta com esse nome.'); return; }
+    const previousName=order?.customerName||selectedCustomerName||'';
+    if (!order) {
+      const newOrder={id:crypto.randomUUID(),table,customerName:name,items:[],note:'',closed:false};
+      data.orders.unshift(newOrder); selectedCustomerName=name;
+      closeNamedCommand(); tableDetailOpen=true;
+      if (await saveOrder(newOrder)) return;
+      data.orders=data.orders.filter(item=>item.id!==newOrder.id);
+      selectedCustomerName=previousName; render();
+      return;
+    }
+    order.customerName=name;
+    selectedCustomerName=name;
+    closeNamedCommand(); tableDetailOpen=true;
+    if (await saveOrder(order)) return;
+    order.customerName=previousName; selectedCustomerName=previousName; render();
+    return;
+  }
   const existing=data.orders.find(order=>!order.closed&&order.customerName.toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'));
   if (existing) { selected=existing.table; selectedCustomerName=existing.customerName; }
   else {
     const occupied=new Set(data.orders.filter(order=>!order.closed).map(order=>order.table));
     selected=Array.from({length:12},(_,i)=>i+1).find(table=>!occupied.has(table));
-    if (!selected) { toast('As 12 comandas estão em uso.'); return; }
+    if (!selected) { selected=13; while (occupied.has(selected)&&selected<2147483647) selected++; }
+    if (!Number.isSafeInteger(selected)||selected>2147483647||occupied.has(selected)) { toast('Não foi possível gerar um número para a comanda.'); return; }
     selectedCustomerName=name;
     const order={id:crypto.randomUUID(),table:selected,customerName:name,items:[],note:'',closed:false};
     data.orders.unshift(order);
@@ -225,7 +275,7 @@ function toggleBeverageGroup(group) { openBeverageGroup=openBeverageGroup===grou
 async function addItem(id) {
   const product=menuProducts.find(entry=>entry.id===id); if (!product) return;
   let order=orderFor(selected);
-  if (!order) { order={id:crypto.randomUUID(),table:selected,items:[],note:'',closed:false}; data.orders.unshift(order); }
+  if (!order) { order={id:crypto.randomUUID(),table:selected,customerName:selectedCustomerName||'',items:[],note:'',closed:false}; data.orders.unshift(order); }
   const item=order.items.find(entry=>entry.product_id===id||entry.name===product.name);
   if (item) item.qty++; else order.items.push({product_id:product.id,name:product.name,price:product.salePrice,qty:1});
   if (await saveOrder(order)) {
