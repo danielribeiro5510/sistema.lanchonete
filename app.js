@@ -375,7 +375,15 @@ async function setStaffActive(username,active) {
   try { await callApi('set-staff-active',{username,active}); await loadStaffUsers(); toast(`Acesso de ${username} ${active?'reativado':'desativado'}.`); }
   catch (error) { toast(error.message); }
 }
-function goHome() { selected=1; selectedCustomerName=orderFor(1)?.customerName||''; setView('att'); render(); }
+function goHome() {
+  tableDetailOpen=false;
+  selected=1;
+  selectedCustomerName=orderFor(1)?.customerName||'';
+  openBeverageGroup='';
+  setView('att');
+  render();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
 let toastTimer;
 function toast(message) { const element=document.getElementById('toast'); element.textContent=message; element.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>element.classList.remove('show'),3000); }
 document.addEventListener('DOMContentLoaded',init);
