@@ -158,7 +158,7 @@ Deno.serve(async request => {
     const order = body.order as Record<string,unknown> | undefined;
     const table = Number(order?.table_number);
     const items = order?.items;
-    if (!order || !/^[0-9a-f-]{36}$/i.test(String(order.id || '')) || !Number.isInteger(table) || table < 1 || table > 12 || !Array.isArray(items)) return json({error:'Dados do pedido inválidos.'},400);
+    if (!order || !/^[0-9a-f-]{36}$/i.test(String(order.id || '')) || !Number.isSafeInteger(table) || table < 1 || table > 2147483647 || !Array.isArray(items)) return json({error:'Dados do pedido inválidos.'},400);
     const closed=order.closed===true;
     const subtotal=items.reduce((sum,item)=>sum+Math.max(0,Number(item?.price)||0)*Math.max(0,Number(item?.qty)||0),0);
     const discount=Number(order.discount_amount||0);
@@ -176,7 +176,8 @@ Deno.serve(async request => {
       const old=oldItems.find(line=>String(line.product_id||'')===(product?.id||productId)||String(line.name||'')===String(item.name||''));
       return {...item,...(product?{product_id:product.id}:{}),cost_at_sale:old?.cost_at_sale??product?.cost_price??null};
     });
-    const row = {id:order.id,restaurant_id:RESTAURANT_ID,table_number:table,items:normalizedItems,created_by:previous?previous.created_by||null:session.username,note:String(order.note || '').slice(0,1000),closed,discount_amount:discount,payment_method:payment||null,updated_at:new Date().toISOString()};
+    const customerName=String(order.customer_name||'').trim().slice(0,80);
+    const row = {id:order.id,restaurant_id:RESTAURANT_ID,table_number:table,customer_name:customerName,items:normalizedItems,created_by:previous?previous.created_by||null:session.username,note:String(order.note || '').slice(0,1000),closed,discount_amount:discount,payment_method:payment||null,updated_at:new Date().toISOString()};
     const {error} = await db.from('orders').upsert(row,{onConflict:'id'});
     if (error) return json({error:'Não foi possível salvar o pedido.'},500);
     return json({ok:true});
