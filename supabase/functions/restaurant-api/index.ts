@@ -21,6 +21,32 @@ function newToken(): string {
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
+async function ensureMenuProduct(
+  db: ReturnType<typeof createClient>,
+  name: string,
+  category: string,
+  description: string,
+  salePrice: number,
+): Promise<{id?: string; error?: string}> {
+  const {data:existing,error:lookupError}=await db.from('restaurant_products').select('id,active').eq('name',name).maybeSingle();
+  if (lookupError) return {error:'Não foi possível verificar o produto do cardápio.'};
+  if (existing) {
+    if (!existing.active) {
+      const {error}=await db.from('restaurant_products').update({category,description,sale_price:salePrice,active:true,updated_at:new Date().toISOString()}).eq('id',existing.id);
+      if (error) return {error:'Não foi possível reativar o produto no cardápio.'};
+    }
+    return {id:existing.id};
+  }
+  const slug=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'produto';
+  const productId=`${slug}-${crypto.randomUUID().slice(0,8)}`;
+  const {data:created,error}=await db.from('restaurant_products').insert({id:productId,category,name,description,sale_price:salePrice,cost_price:null,active:true}).select('id').single();
+  if (error?.code==='23505') {
+    const {data:duplicate}=await db.from('restaurant_products').select('id').eq('name',name).maybeSingle();
+    if (duplicate) return {id:duplicate.id};
+  }
+  if (error||!created) return {error:'Não foi possível adicionar o produto ao cardápio.'};
+  return {id:created.id};
+}
 
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -93,8 +119,16 @@ Deno.serve(async request => {
     const name=String(body.name||'').trim().slice(0,100);
     const category=String(body.category||'').trim().slice(0,50);
     const quantity=Number(body.quantity);
-    const productId=String(body.product_id||'').trim();
+    let productId=String(body.product_id||'').trim();
     if ((id&&!/^[0-9a-f-]{36}$/i.test(id))||name.length<1||category.length<1||!Number.isSafeInteger(quantity)||quantity<0||quantity>2147483647||(productId&&!/^[a-z0-9-]{1,100}$/i.test(productId))) return json({error:'Informe nome, categoria e quantidade válida.'},400);
+    if (!id&&!productId) {
+      const salePrice=Number(body.sale_price);
+      const description=String(body.description||'').trim().slice(0,160);
+      if (!Number.isFinite(salePrice)||salePrice<0||salePrice>99999999.99) return json({error:'Informe um preço de venda válido para colocar o produto na comanda.'},400);
+      const menuProduct=await ensureMenuProduct(db,name,category,description,salePrice);
+      if (menuProduct.error||!menuProduct.id) return json({error:menuProduct.error||'Não foi possível adicionar o produto ao cardápio.'},500);
+      productId=menuProduct.id;
+    }
     const values={name,category,quantity,product_id:productId||null,unit:'unidades',updated_at:new Date().toISOString()};
     const result=id
       ? await db.from('inventory_items').update(values).eq('id',id).eq('active',true).select('id').maybeSingle()
@@ -102,6 +136,21 @@ Deno.serve(async request => {
     if (result.error?.code==='23505') return json({error:'Já existe um item com esse nome nessa categoria.'},409);
     if (result.error||!result.data) return json({error:'Não foi possível salvar o item do estoque.'},500);
     return json({ok:true,id:result.data.id});
+  }
+  if (action === 'publish-inventory-item') {
+    if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
+    const id=String(body.inventory_item_id||'').trim();
+    const salePrice=Number(body.sale_price);
+    if (!/^[0-9a-f-]{36}$/i.test(id)||!Number.isFinite(salePrice)||salePrice<0||salePrice>99999999.99) return json({error:'Informe um preço de venda válido.'},400);
+    const {data:item,error:itemError}=await db.from('inventory_items').select('id,name,category,product_id').eq('id',id).eq('active',true).maybeSingle();
+    if (itemError||!item) return json({error:'Item de estoque não encontrado.'},404);
+    if (item.product_id) return json({ok:true,product_id:item.product_id});
+    const menuProduct=await ensureMenuProduct(db,item.name,item.category,'',salePrice);
+    if (menuProduct.error||!menuProduct.id) return json({error:menuProduct.error||'Não foi possível adicionar o produto ao cardápio.'},500);
+    const {error}=await db.from('inventory_items').update({product_id:menuProduct.id,updated_at:new Date().toISOString()}).eq('id',id).eq('active',true);
+    if (error?.code==='23505') return json({error:'Esse produto já está vinculado a outro item do estoque.'},409);
+    if (error) return json({error:'O produto foi criado, mas o vínculo ao estoque falhou. Atualize a tela e tente novamente.'},500);
+    return json({ok:true,product_id:menuProduct.id});
   }
   if (action === 'delete-inventory-item') {
     if (!isAdmin) return json({error:'Ação exclusiva do administrador.'},403);
